@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ dataset.name }} - Results</title>
+    
+    <!-- Aladin Lite v3 -->
+    <link rel="stylesheet" href="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.css" />
+    <script type="text/javascript" src="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js" charset="utf-8" onload="window.aladinLiteLoaded = true;" onerror="window.aladinLiteError = true;"></script>
+    
+    <!-- Shared CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <!-- Dataset-specific CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/datasets/film_scan.css') }}">
+</head>
+<body>
+    <div class="header">
+        <h1>{{ dataset.name }} - Results</h1>
+        <p>{{ dataset.description }}</p>
+    </div>
+    
+    <div class="container">
+        <!-- Debug Panel (toggle with Ctrl+D) - Visible by default when DEBUG=true -->
+        <div id="debugPanel" class="debug-panel" style="position: fixed; bottom: 10px; right: 10px; width: 400px; max-height: 300px; background: #1e1e1e; color: #d4d4d4; padding: 10px; border-radius: 5px; font-family: monospace; font-size: 12px; z-index: 10000; overflow-y: auto; box-shadow: 0 2px 10px rgba(0,0,0,0.5); display: block;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #444;">
+                <strong style="color: #4ec9b0;">Debug Console</strong>
+                <button id="clearDebug" style="background: #007acc; color: white; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer;">Clear</button>
+                <button id="closeDebug" style="background: #d32f2f; color: white; border: none; padding: 4px 8px; border-radius: 3px; cursor: pointer;">×</button>
+            </div>
+            <div id="debugContent" style="max-height: 250px; overflow-y: auto;"></div>
+        </div>
+        
+        <div id="aladinContainer" class="aladin-container hidden"></div>
+        
+        <div class="results-panel" id="resultsPanel">
+            <div class="results-navbar">
+                <a href="/dataset/{{ dataset.id }}" class="nav-btn" id="backBtn" title="Back" style="text-decoration: none; color: inherit;">← Back</a>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="saveBtn" title="Save">
+                        <span style="color: #0066cc;">💾</span> Save
+                    </button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="saveDropdown">▼</button>
+                    <div class="dropdown-menu" id="saveDropdown">
+                        <div class="dropdown-item" data-action="save-votable-current">
+                            <span class="dropdown-icon" style="color: #dc3545;">&lt;/&gt;</span>
+                            <span>Save current page as VOTable</span>
+                        </div>
+                        <div class="dropdown-item" data-action="save-csv-current">
+                            <span class="dropdown-icon" style="color: #28a745;">📄</span>
+                            <span>Save current Page as CSV</span>
+                        </div>
+                        <div class="dropdown-divider"></div>
+                        <div class="dropdown-item" data-action="save-votable-all">
+                            <span class="dropdown-icon" style="color: #dc3545;">&lt;/&gt;</span>
+                            <span>Save all result as VOTable</span>
+                        </div>
+                        <div class="dropdown-item" data-action="save-csv-all">
+                            <span class="dropdown-icon" style="color: #28a745;">📄</span>
+                            <span>Save all result as CSV</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="appBtn" title="App">⚛ App</button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="appDropdown">▼</button>
+                    <div class="dropdown-menu" id="appDropdown">
+                        <div class="dropdown-item" data-action="open-aladin-current">
+                            <span class="dropdown-icon" style="color: #dc3545;">👁</span>
+                            <span>Open selected results by Aladin</span>
+                        </div>
+                        <div class="dropdown-item" data-action="open-topcat-current">
+                            <span class="dropdown-icon">🐱</span>
+                            <span>Open selected results by Topcat</span>
+                        </div>
+                        <div class="dropdown-divider"></div>
+                        <div class="dropdown-item" data-action="open-aladin-all">
+                            <span class="dropdown-icon" style="color: #dc3545;">👁</span>
+                            <span>Open all results by Aladin</span>
+                        </div>
+                        <div class="dropdown-item" data-action="open-topcat-all">
+                            <span class="dropdown-icon">🐱</span>
+                            <span>Open all results by Topcat</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="downloadBtn" title="Download">
+                        <span>↓</span> Download
+                    </button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="downloadDropdown">▼</button>
+                    <div class="dropdown-menu" id="downloadDropdown">
+                        <div class="dropdown-item" data-action="download-url-list">
+                            <span class="dropdown-icon" style="color: #28a745;">↓</span>
+                            <span>Download URL List</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="resultsContainer">
+                <p class="loading">Loading results...</p>
+            </div>
+        </div>
+        
+        <div id="aladinContainer" class="aladin-container hidden"></div>
+    </div>
+    
+    <!-- Shared JavaScript utilities -->
+    <script src="{{ url_for('static', filename='js/utils/aladin-viewer.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/results-table.js') }}"></script>
+    <!-- Result app dropdown handlers -->
+    <script src="{{ url_for('static', filename='js/result_app/dropdown-handlers.js') }}"></script>
+    
+    <!-- Results page JavaScript -->
+    <script>
+        const datasetId = '{{ dataset.id }}';
+        let aladinViewer, resultsTableRenderer;
+        
+        // Debug logging utility
+        const DEBUG = true; // Set to false to disable debug logs
+        const debugLog = [];
+        
+        // Wait for Aladin Lite to load (using A.init.then() as per documentation)
+        function waitForAladinLite(maxAttempts = 100) {
+            return new Promise((resolve, reject) => {
+                let attempts = 0;
+                const checkAladin = () => {
+                    attempts++;
+                    
+                    // Check if script loaded successfully
+                    if (window.aladinLiteError) {
+                        const error = 'Aladin Lite script failed to load from CDN. Check network connection.';
+                        logDebug(error, 'error');
+                        reject(new Error(error));
+                        return;
+                    }
+                    
+                    // Check if A is defined and has init.then (v3 API)
+                    if (typeof A !== 'undefined') {
+                        if (typeof A.init !== 'undefined' && typeof A.init.then === 'function') {
+                            // Use A.init.then() as per v3 documentation
+                            A.init.then(() => {
+                                logDebug(`Aladin Lite initialized via A.init.then() (attempt ${attempts})`, 'success');
+                                resolve();
+                            }).catch((err) => {
+                                logDebug(`A.init.then() failed: ${err.message || err}`, 'error');
+                                reject(new Error(`Aladin Lite initialization failed: ${err.message || err}`));
+                            });
+                            return;
+                        } else if (typeof A.aladin === 'function') {
+                            // Fallback: direct A.aladin (older API)
+                            logDebug(`Aladin Lite is ready (attempt ${attempts})`, 'success');
+                            resolve();
+                            return;
+                        }
+                    }
+                    
+                    // Check if script tag exists
+                    const scriptTag = document.querySelector('script[src*="aladin.js"]');
+                    if (!scriptTag) {
+                        const error = 'Aladin Lite script tag not found in page.';
+                        logDebug(error, 'error');
+                        reject(new Error(error));
+                        return;
+                    }
+                    
+                    // Continue waiting
+                    if (attempts >= maxAttempts) {
+                        const error = `Aladin Lite failed to load after ${maxAttempts} attempts. Script may be blocked or network issue.`;
+                        logDebug(error, 'error');
+                        logDebug(`Script tag found: ${scriptTag ? 'yes' : 'no'}`, 'error');
+                        logDebug(`A defined: ${typeof A !== 'undefined'}`, 'error');
+                        logDebug(`A.init: ${typeof A !== 'undefined' && typeof A.init !== 'undefined'}`, 'error');
+                        logDebug(`A.aladin: ${typeof A !== 'undefined' && typeof A.aladin === 'function'}`, 'error');
+                        reject(new Error(error));
+                        return;
+                    }
+                    
+                    // Log progress every 10 attempts
+                    if (attempts % 10 === 0) {
+                        logDebug(`Waiting for Aladin Lite... (attempt ${attempts}/${maxAttempts})`, 'info');
+                    }
+                    
+                    setTimeout(checkAladin, 100);
+                };
+                
+                // Start checking immediately
+                checkAladin();
+            });
+        }
+        
+        function logDebug(message, type = 'info') {
+            if (!DEBUG) return;
+            
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = {
+                time: timestamp,
+                message: message,
+                type: type // 'info', 'warn', 'error', 'success'
+            };
+            debugLog.push(logEntry);
+            
+            // Log to console
+            const consoleMethod = type === 'error' ? 'error' : type === 'warn' ? 'warn' : 'log';
+            console[consoleMethod](`[${timestamp}] ${message}`);
+            
+            // Update debug panel if visible
+            updateDebugPanel();
+        }
+        
+        function updateDebugPanel() {
+            const debugContent = document.getElementById('debugContent');
+            if (!debugContent) return;
+            
+            debugContent.innerHTML = debugLog.slice(-50).map(entry => {
+                const color = {
+                    'info': '#4ec9b0',
+                    'warn': '#dcdcaa',
+                    'error': '#f48771',
+                    'success': '#4ec9b0'
+                }[entry.type] || '#d4d4d4';
+                return `<div style="color: ${color}; margin-bottom: 4px;">[${entry.time}] ${entry.message}</div>`;
+            }).join('');
+            debugContent.scrollTop = debugContent.scrollHeight;
+        }
+        
+        // Toggle debug panel with Ctrl+D
+        document.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.key === 'd') {
+                e.preventDefault();
+                const debugPanel = document.getElementById('debugPanel');
+                if (debugPanel) {
+                    debugPanel.classList.toggle('hidden');
+                    if (!debugPanel.classList.contains('hidden')) {
+                        updateDebugPanel();
+                    }
+                }
+            }
+        });
+        
+        document.addEventListener('DOMContentLoaded', async () => {
+            logDebug('Page loaded, initializing...', 'info');
+            
+            // Initialize debug panel handlers
+            const clearDebug = document.getElementById('clearDebug');
+            const closeDebug = document.getElementById('closeDebug');
+            const debugPanel = document.getElementById('debugPanel');
+            
+            // Show debug panel by default (debug mode is on)
+            if (debugPanel && DEBUG) {
+                debugPanel.classList.remove('hidden');
+            }
+            
+            if (clearDebug) {
+                clearDebug.addEventListener('click', () => {
+                    debugLog.length = 0;
+                    updateDebugPanel();
+                });
+            }
+            if (closeDebug) {
+                closeDebug.addEventListener('click', () => {
+                    if (debugPanel) {
+                        debugPanel.classList.add('hidden');
+                    }
+                });
+            }
+            
+            // Wait for Aladin Lite to load before initializing viewer
+            logDebug('Waiting for Aladin Lite to load...', 'info');
+            try {
+                await waitForAladinLite();
+                logDebug('Aladin Lite loaded, initializing viewer...', 'success');
+                
+                // Initialize Aladin viewer (hidden initially)
+                aladinViewer = new AladinViewer('aladinContainer');
+            } catch (error) {
+                logDebug(`Failed to load Aladin Lite: ${error.message}`, 'error');
+                // Continue without Aladin Lite - user can still see results
+                logDebug('Continuing without Aladin Lite viewer...', 'warn');
+            }
+            
+            // Initialize results table renderer
+            logDebug('Initializing results table renderer...', 'info');
+            resultsTableRenderer = new ResultsTableRenderer('resultsContainer', datasetId);
+            
+            // Load dataset configuration
+            logDebug('Loading dataset configuration...', 'info');
+            await resultsTableRenderer.loadConfig();
+            logDebug(`Loaded ${resultsTableRenderer.columns.length} columns`, 'success');
+            
+            // Listen for preview image events
+            document.addEventListener('previewImage', handlePreviewImage);
+            
+            // Attach navigation button handlers
+            attachNavHandlers();
+            
+            // Load results from URL parameters
+            logDebug('Loading results from URL parameters...', 'info');
+            await loadResults();
+            
+            logDebug('Initialization complete!', 'success');
+        });
+        
+        async function loadResults() {
+            try {
+                // Get query data from URL parameters
+                const urlParams = new URLSearchParams(window.location.search);
+                const queryData = {};
+                
+                // Parse query parameters
+                for (const [key, value] of urlParams.entries()) {
+                    if (key === 'filters' || key === 'sites' || key === 'visible_columns' || key === 'positions') {
+                        try {
+                            queryData[key] = JSON.parse(decodeURIComponent(value));
+                        } catch (e) {
+                            console.warn(`Failed to parse ${key}:`, e);
+                        }
+                    } else if (key === 'year_min' || key === 'year_max') {
+                        queryData[key] = value ? parseInt(value) : null;
+                    } else if (key === 'radius_arcsec' || key === 'default_radius_arcsec') {
+                        queryData[key] = value ? parseFloat(value) : null;
+                    } else if (key === 'min_ra' || key === 'min_dec' || key === 'max_ra' || key === 'max_dec' ||
+                               key === 'center_ra' || key === 'center_dec') {
+                        queryData[key] = value ? parseFloat(value) : null;
+                    } else {
+                        queryData[key] = value;
+                    }
+                }
+                
+                // Debug: Log what we're sending
+                logDebug(`Query data from URL: position_type=${queryData.position_type}, min_ra=${queryData.min_ra}, max_ra=${queryData.max_ra}, min_dec=${queryData.min_dec}, max_dec=${queryData.max_dec}`, 'info');
+                logDebug(`Filters: ${JSON.stringify(queryData.filters)}`, 'info');
+                
+                // Make API call to get results
+                const response = await fetch(`/api/query/${datasetId}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(queryData)
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`Query failed: ${response.statusText}`);
+                }
+                
+                const result = await response.json();
+                
+                if (result.success && result.results) {
+                    logDebug(`Loaded ${result.results.length} results`, 'success');
+                    // Render results table (async render)
+                    await resultsTableRenderer.render(result.results);
+                    logDebug('Results table rendered', 'success');
+                } else {
+                    logDebug('No results found in response', 'warn');
+                    const resultsContainer = document.getElementById('resultsContainer');
+                    if (resultsContainer) {
+                        resultsContainer.innerHTML = '<p class="error">No results found</p>';
+                    }
+                }
+            } catch (error) {
+                logDebug(`Error loading results: ${error.message}`, 'error');
+                console.error('Error loading results:', error);
+                const resultsContainer = document.getElementById('resultsContainer');
+                if (resultsContainer) {
+                    resultsContainer.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                }
+            }
+        }
+        
+        async function handlePreviewImage(e) {
+            const { fitsFile, ra, dec, datasetId: eventDatasetId } = e.detail;
+            
+            logDebug(`handlePreviewImage called: fitsFile=${fitsFile}, ra=${ra}, dec=${dec}`, 'info');
+            
+            if (!fitsFile) {
+                logDebug('No fitsFile provided', 'warn');
+                return;
+            }
+            
+            // Check if Aladin viewer is available
+            if (!aladinViewer) {
+                logDebug('Aladin viewer not initialized. Attempting to initialize...', 'warn');
+                try {
+                    // Try to wait for Aladin Lite and initialize
+                    await waitForAladinLite();
+                    aladinViewer = new AladinViewer('aladinContainer');
+                    logDebug('Aladin viewer initialized successfully', 'success');
+                } catch (error) {
+                    logDebug(`Failed to initialize Aladin viewer: ${error.message}`, 'error');
+                    alert('Aladin Lite viewer is not available. Cannot display FITS image.\n\nYou can still download the FITS file directly from the results.');
+                    return;
+                }
+            }
+            
+            try {
+                // Build FITS URL
+                const fitsUrl = `/api/fits/${eventDatasetId || datasetId}/${fitsFile}`;
+                logDebug(`FITS URL: ${fitsUrl}`, 'info');
+                
+                // Verify the file exists (optional check)
+                logDebug('Checking if FITS file exists...', 'info');
+                const response = await fetch(fitsUrl, { method: 'HEAD' });
+                if (!response.ok) {
+                    logDebug(`FITS file not found: ${response.status} ${response.statusText}`, 'error');
+                    alert(`FITS file not found: ${fitsFile}`);
+                    return;
+                }
+                logDebug('FITS file exists, loading in Aladin Lite...', 'success');
+                
+                // Load image in Aladin Lite
+                if (aladinViewer && typeof aladinViewer.loadFITS === 'function') {
+                    await aladinViewer.loadFITS(fitsUrl, ra, dec, 0.1); // 0.1 degree FOV for stamp images
+                    logDebug('FITS loading initiated', 'info');
+                    
+                    // Scroll to viewer
+                    const container = document.getElementById('aladinContainer');
+                    if (container) {
+                        container.scrollIntoView({ behavior: 'smooth' });
+                    }
+                } else {
+                    logDebug('Aladin viewer loadFITS method not available', 'error');
+                    alert('Aladin Lite viewer is not ready. Please try again in a moment.');
+                }
+            } catch (error) {
+                logDebug(`Image load error: ${error.message}`, 'error');
+                console.error('Image load error:', error);
+                alert(`Error loading image: ${error.message}`);
+            }
+        }
+        
+        function attachNavHandlers() {
+            // Dropdown toggle functionality
+            document.querySelectorAll('.dropdown-arrow').forEach(arrow => {
+                arrow.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const dropdownId = arrow.getAttribute('data-dropdown');
+                    const container = arrow.closest('.dropdown-container');
+                    
+                    // Close all other dropdowns
+                    document.querySelectorAll('.dropdown-container').forEach(c => {
+                        if (c !== container) {
+                            c.classList.remove('active');
+                        }
+                    });
+                    
+                    // Toggle current dropdown
+                    container.classList.toggle('active');
+                });
+            });
+            
+            // Close dropdowns when clicking outside
+            document.addEventListener('click', (e) => {
+                if (!e.target.closest('.dropdown-container')) {
+                    document.querySelectorAll('.dropdown-container').forEach(c => {
+                        c.classList.remove('active');
+                    });
+                }
+            });
+            
+            // Save dropdown actions
+            document.querySelectorAll('[data-action^="save-"]').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    const action = item.getAttribute('data-action');
+                    handleSaveAction(action, datasetId);
+                    // Close dropdown
+                    item.closest('.dropdown-container').classList.remove('active');
+                });
+            });
+            
+            // App dropdown actions
+            document.querySelectorAll('[data-action^="open-"]').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    const action = item.getAttribute('data-action');
+                    handleAppAction(action, datasetId);
+                    // Close dropdown
+                    item.closest('.dropdown-container').classList.remove('active');
+                });
+            });
+            
+            // Download dropdown actions
+            document.querySelectorAll('[data-action^="download-"]').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    const action = item.getAttribute('data-action');
+                    handleDownloadAction(action, datasetId);
+                    // Close dropdown
+                    item.closest('.dropdown-container').classList.remove('active');
+                });
+            });
+        }
+    </script>
+</body>
+</html>
+

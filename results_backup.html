@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ dataset.name }} - Results</title>
+    
+    <!-- Aladin Lite -->
+    <link rel="stylesheet" href="https://aladin.u-strasbg.fr/AladinLite/api/v3/latest/aladin.min.css" />
+    <script type="text/javascript" src="https://aladin.u-strasbg.fr/AladinLite/api/v3/latest/aladin.min.js" charset="utf-8"></script>
+    
+    <!-- Shared CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <!-- Dataset-specific CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/datasets/legacy_plate.css') }}">
+</head>
+<body>
+    <div class="header">
+        <h1>{{ dataset.name }} - Results</h1>
+        <p>{{ dataset.description }}</p>
+    </div>
+    
+    <div class="container">
+        <div id="aladinContainer" class="aladin-container hidden"></div>
+        
+        <div class="results-panel" id="resultsPanel">
+            <div class="results-navbar">
+                <a href="/dataset/{{ dataset.id }}" class="nav-btn" id="backBtn" title="Back" style="text-decoration: none; color: inherit;">← Back</a>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="saveBtn" title="Save">
+                        <span style="color: #0066cc;">💾</span> Save
+                    </button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="saveDropdown">▼</button>
+                    <div class="dropdown-menu" id="saveDropdown">
+                        <div class="dropdown-item" data-action="save-votable-current">
+                            <span class="dropdown-icon" style="color: #dc3545;">&lt;/&gt;</span>
+                            <span>Save selected results as VOTable</span>
+                        </div>
+                        <div class="dropdown-item" data-action="save-csv-current">
+                            <span class="dropdown-icon" style="color: #28a745;">📄</span>
+                            <span>Save selected results as CSV</span>
+                        </div>
+                        <div class="dropdown-divider"></div>
+                        <div class="dropdown-item" data-action="save-votable-all">
+                            <span class="dropdown-icon" style="color: #dc3545;">&lt;/&gt;</span>
+                            <span>Save all results as VOTable</span>
+                        </div>
+                        <div class="dropdown-item" data-action="save-csv-all">
+                            <span class="dropdown-icon" style="color: #28a745;">📄</span>
+                            <span>Save all results as CSV</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="appBtn" title="App">⚛ App</button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="appDropdown">▼</button>
+                    <div class="dropdown-menu" id="appDropdown">
+                        <!-- App dropdown items will be added here -->
+                    </div>
+                </div>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="sendBtn" title="Send">📡 Send</button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="sendDropdown">▼</button>
+                    <div class="dropdown-menu" id="sendDropdown">
+                        <!-- Send dropdown items will be added here -->
+                    </div>
+                </div>
+                <div class="nav-btn-group dropdown-container">
+                    <button class="nav-btn" id="downloadBtn" title="Download" style="background: #28a745; color: white;">↓</button>
+                    <button class="nav-btn dropdown-arrow" data-dropdown="downloadDropdown" style="background: #28a745; color: white; border-color: #28a745;">▼</button>
+                    <div class="dropdown-menu" id="downloadDropdown">
+                        <!-- Download dropdown items will be added here -->
+                    </div>
+                </div>
+            </div>
+            <div id="resultsContainer">
+                <p class="loading">Loading results...</p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Shared JavaScript utilities -->
+    <script src="{{ url_for('static', filename='js/utils/aladin-viewer.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/results-table.js') }}"></script>
+    
+    <!-- Results page JavaScript -->
+    <script>
+        const datasetId = '{{ dataset.id }}';
+        let aladinViewer, resultsTableRenderer;
+        
+        document.addEventListener('DOMContentLoaded', async () => {
+            // Initialize Aladin viewer (hidden initially)
+            aladinViewer = new AladinViewer('aladinContainer');
+            
+            // Initialize results table renderer
+            resultsTableRenderer = new ResultsTableRenderer('resultsContainer', datasetId);
+            
+            // Listen for preview image events
+            document.addEventListener('previewImage', handlePreviewImage);
+            
+            // Attach navigation button handlers
+            attachNavHandlers();
+            
+            // Load results from URL parameters
+            await loadResults();
+        });
+        
+        async function loadResults() {
+            try {
+                // Get query data from URL parameters
+                const urlParams = new URLSearchParams(window.location.search);
+                const queryData = {};
+                
+                // Parse query parameters
+                for (const [key, value] of urlParams.entries()) {
+                    if (key === 'filters' || key === 'sites' || key === 'visible_columns' || key === 'positions') {
+                        try {
+                            queryData[key] = JSON.parse(decodeURIComponent(value));
+                        } catch (e) {
+                            console.warn(`Failed to parse ${key}:`, e);
+                        }
+                    } else if (key === 'year_min' || key === 'year_max') {
+                        queryData[key] = value ? parseInt(value) : null;
+                    } else if (key === 'radius_arcsec' || key === 'default_radius_arcsec') {
+                        queryData[key] = value ? parseFloat(value) : null;
+                    } else if (key === 'min_ra' || key === 'min_dec' || key === 'max_ra' || key === 'max_dec' ||
+                               key === 'center_ra' || key === 'center_dec') {
+                        queryData[key] = value ? parseFloat(value) : null;
+                    } else {
+                        queryData[key] = value;
+                    }
+                }
+                
+                // Make API call to get results
+                const response = await fetch(`/api/query/${datasetId}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(queryData)
+                });
+                
+                if (!response.ok) {
+                    throw new Error(`Query failed: ${response.statusText}`);
+                }
+                
+                const result = await response.json();
+                
+                if (result.success && result.results) {
+                    // Render results table
+                    resultsTableRenderer.render(result.results);
+                } else {
+                    const resultsContainer = document.getElementById('resultsContainer');
+                    if (resultsContainer) {
+                        resultsContainer.innerHTML = '<p class="error">No results found</p>';
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading results:', error);
+                const resultsContainer = document.getElementById('resultsContainer');
+                if (resultsContainer) {
+                    resultsContainer.innerHTML = `<p class="error">Error: ${error.message}</p>`;
+                }
+            }
+        }
+        
+        async function handlePreviewImage(e) {
+            const { imageId, ra, dec } = e.detail;
+            
+            try {
+                // Get image info from API
+                const response = await fetch(`/api/image/${datasetId}/${imageId}`);
+                if (!response.ok) {
+                    throw new Error('Failed to load image info');
+                }
+                
+                const imageInfo = await response.json();
+                
+                // Load image in Aladin Lite
+                aladinViewer.loadFITS(imageInfo.fits_url, imageInfo.ra || ra, imageInfo.dec || dec, imageInfo.fov);
+                aladinViewer.show();
+                
+                // Scroll to viewer
+                document.getElementById('aladinContainer').scrollIntoView({ behavior: 'smooth' });
+            } catch (error) {
+                alert(`Error loading image: ${error.message}`);
+                console.error('Image load error:', error);
+            }
+        }
+        
+        function attachNavHandlers() {
+            // Dropdown toggle functionality
+            document.querySelectorAll('.dropdown-arrow').forEach(arrow => {
+                arrow.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const dropdownId = arrow.getAttribute('data-dropdown');
+                    const container = arrow.closest('.dropdown-container');
+                    
+                    // Close all other dropdowns
+                    document.querySelectorAll('.dropdown-container').forEach(c => {
+                        if (c !== container) {
+                            c.classList.remove('active');
+                        }
+                    });
+                    
+                    // Toggle current dropdown
+                    container.classList.toggle('active');
+                });
+            });
+            
+            // Close dropdowns when clicking outside
+            document.addEventListener('click', (e) => {
+                if (!e.target.closest('.dropdown-container')) {
+                    document.querySelectorAll('.dropdown-container').forEach(c => {
+                        c.classList.remove('active');
+                    });
+                }
+            });
+            
+            // Save dropdown actions
+            document.querySelectorAll('[data-action^="save-"]').forEach(item => {
+                item.addEventListener('click', (e) => {
+                    const action = item.getAttribute('data-action');
+                    handleSaveAction(action);
+                    // Close dropdown
+                    item.closest('.dropdown-container').classList.remove('active');
+                });
+            });
+            
+            // Download button
+            const downloadBtn = document.getElementById('downloadBtn');
+            if (downloadBtn) {
+                downloadBtn.addEventListener('click', () => {
+                    // Get query data from URL and trigger CSV download
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const queryData = {};
+                    
+                    for (const [key, value] of urlParams.entries()) {
+                        if (key === 'filters' || key === 'sites' || key === 'visible_columns' || key === 'positions') {
+                            try {
+                                queryData[key] = JSON.parse(decodeURIComponent(value));
+                            } catch (e) {
+                                console.warn(`Failed to parse ${key}:`, e);
+                            }
+                        } else if (key === 'year_min' || key === 'year_max') {
+                            queryData[key] = value ? parseInt(value) : null;
+                        } else if (key === 'radius_arcsec' || key === 'default_radius_arcsec') {
+                            queryData[key] = value ? parseFloat(value) : null;
+                        } else if (key === 'min_ra' || key === 'min_dec' || key === 'max_ra' || key === 'max_dec' ||
+                                   key === 'center_ra' || key === 'center_dec') {
+                            queryData[key] = value ? parseFloat(value) : null;
+                        } else {
+                            queryData[key] = value;
+                        }
+                    }
+                    
+                    queryData.format = 'csv';
+                    fetch(`/api/query/${datasetId}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(queryData)
+                    })
+                    .then(response => response.blob())
+                    .then(blob => {
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${datasetId}_results.csv`;
+                        a.click();
+                    });
+                });
+            }
+            
+            // App, Send buttons - placeholder handlers
+            ['appBtn', 'sendBtn'].forEach(btnId => {
+                const btn = document.getElementById(btnId);
+                if (btn) {
+                    btn.addEventListener('click', () => {
+                        console.log(`${btnId} clicked - functionality to be implemented`);
+                    });
+                }
+            });
+        }
+        
+        function handleSaveAction(action) {
+            // Get query data from URL
+            const urlParams = new URLSearchParams(window.location.search);
+            const queryData = {};
+            
+            for (const [key, value] of urlParams.entries()) {
+                if (key === 'filters' || key === 'sites' || key === 'visible_columns' || key === 'positions') {
+                    try {
+                        queryData[key] = JSON.parse(decodeURIComponent(value));
+                    } catch (e) {
+                        console.warn(`Failed to parse ${key}:`, e);
+                    }
+                } else if (key === 'year_min' || key === 'year_max') {
+                    queryData[key] = value ? parseInt(value) : null;
+                } else if (key === 'radius_arcsec' || key === 'default_radius_arcsec') {
+                    queryData[key] = value ? parseFloat(value) : null;
+                } else if (key === 'min_ra' || key === 'min_dec' || key === 'max_ra' || key === 'max_dec' ||
+                           key === 'center_ra' || key === 'center_dec') {
+                    queryData[key] = value ? parseFloat(value) : null;
+                } else {
+                    queryData[key] = value;
+                }
+            }
+            
+            if (action === 'save-csv-current' || action === 'save-csv-all') {
+                queryData.format = 'csv';
+            } else if (action === 'save-votable-current' || action === 'save-votable-all') {
+                queryData.format = 'votable';
+            }
+            
+            // TODO: For "current page", filter to only current page results
+            // For now, save all results
+            
+            fetch(`/api/query/${datasetId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(queryData)
+            })
+            .then(response => {
+                if (queryData.format === 'csv') {
+                    return response.blob();
+                } else {
+                    return response.blob();
+                }
+            })
+            .then(blob => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                const extension = queryData.format === 'csv' ? 'csv' : 'xml';
+                a.download = `${datasetId}_results.${extension}`;
+                a.click();
+                window.URL.revokeObjectURL(url);
+            })
+            .catch(error => {
+                console.error('Save error:', error);
+                alert(`Error saving file: ${error.message}`);
+            });
+        }
+    </script>
+</body>
+</html>
+
