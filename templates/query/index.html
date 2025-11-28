@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Query - Astronomical Data Portal</title>
+    
+    <!-- Aladin Lite -->
+    <link rel="stylesheet" href="https://aladin.u-strasbg.fr/AladinLite/api/v3/latest/aladin.min.css" />
+    <script type="text/javascript" src="https://aladin.u-strasbg.fr/AladinLite/api/v3/latest/aladin.min.js" charset="utf-8"></script>
+    
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/query.css') }}">
+</head>
+<body>
+    <div class="header">
+        <div class="header-content">
+            <h1>Archive Query</h1>
+            <p>Search and retrieve astronomical data</p>
+        </div>
+    </div>
+    
+    <div class="container">
+        <div class="query-layout">
+            <!-- Left Panel: Query Form -->
+            <div class="query-panel">
+                <div class="query-form">
+                    <!-- Source Name -->
+                    <div class="form-group">
+                        <label for="sourceName">Source Name</label>
+                        <div class="input-with-button">
+                            <input type="text" id="sourceName" class="form-control" placeholder="e.g., M31, NGC 224, 3C273" />
+                            <button type="button" id="resolveBtn" class="btn-resolve">Resolve</button>
+                        </div>
+                        <div id="resolvedCoords" class="resolved-info hidden"></div>
+                    </div>
+                    
+                    <!-- Position Constraints -->
+                    <div class="form-group">
+                        <label>Position Constraints</label>
+                        <!-- Position Table -->
+                        <div id="positionTable" class="position-table-container">
+                            <table class="position-table">
+                                <thead>
+                                    <tr>
+                                        <th></th>
+                                        <th>RA</th>
+                                        <th>DEC</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="position-label">Center</td>
+                                        <td>
+                                            <input type="number" id="centerRA" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                        <td>
+                                            <input type="number" id="centerDec" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="position-label">Range</td>
+                                        <td>
+                                            <input type="number" id="rangeRA" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                        <td>
+                                            <input type="number" id="rangeDec" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <!-- Additional input for Cone Search radius -->
+                            <div id="coneRadiusInput" class="position-extra-input hidden">
+                                <label>Radius (arcsec):</label>
+                                <input type="number" id="radius" class="form-control" step="0.1" />
+                            </div>
+                        </div>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" name="positionType" value="proximity" checked />
+                                <span>Proximity</span>
+                            </label>
+                        </div>
+                    </div>
+                    <!-- Additional Filters -->
+                    <div class="form-group">
+                        <label>Additional Filters</label>
+                        <div class="filter-row">
+                            <label>Year Range:</label>
+                            <div class="range-inputs">
+                                <input type="number" id="yearMin" class="form-control" placeholder="Min" />
+                                <span>to</span>
+                                <input type="number" id="yearMax" class="form-control" placeholder="Max" />
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Action Buttons -->
+                    <div class="form-actions">
+                        <button type="button" id="submitQuery" class="btn btn-primary">Submit Query</button>
+                        <button type="button" id="resetQuery" class="btn btn-secondary">Reset</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Right Panel: Sky View -->
+            <div class="visualization-panel">
+                <div class="panel-header">
+                    <h2>Sky View</h2>
+                </div>
+                <div id="aladinContainer" class="aladin-container"></div>
+            </div>
+        </div>
+        
+        <!-- Results Panel (initially hidden) -->
+        <div id="resultsPanel" class="results-panel hidden">
+            <div class="panel-header">
+                <h2>Query Results</h2>
+                <div class="results-actions">
+                    <button type="button" id="exportCSV" class="btn btn-sm">Export CSV</button>
+                    <button type="button" id="exportVOTable" class="btn btn-sm">Export VOTable</button>
+                </div>
+            </div>
+            <div id="resultsContainer"></div>
+        </div>
+    </div>
+    
+    <script src="{{ url_for('static', filename='js/utils/aladin-viewer.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/name-resolver.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/query/query-handler.js') }}"></script>
+</body>
+</html>
