@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Astronomical Data Portal</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+</head>
+<body>
+    <div class="header">
+        <h1>Astronomical Data Portal</h1>
+        <p>Query and visualize astronomical data</p>
+    </div>
+    
+    <div class="container">
+        <div class="datasets-grid">
+            {% for dataset in datasets %}
+            <div class="dataset-card">
+                <h2>{{ dataset.name }}</h2>
+                <p>{{ dataset.description }}</p>
+                <a href="{{ url_for('dataset_view', dataset_id=dataset.id) }}" class="btn btn-primary">
+                    Open Dataset
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</body>
+</html>
+

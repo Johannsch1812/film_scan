@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ dataset.name }} - Astronomical Data Portal</title>
+    
+    <!-- Aladin Lite -->
+    <link rel="stylesheet" href="https://aladin.u-strasbg.fr/AladinLite/api/v3/latest/aladin.min.css" />
+    <script type="text/javascript" src="https://aladin.u-strasbg.fr/AladinLite/api/v3/latest/aladin.min.js" charset="utf-8"></script>
+    
+    <!-- Shared CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <!-- Dataset-specific CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/datasets/legacy_plate.css') }}">
+</head>
+<body>
+    <div class="header">
+        <h1>{{ dataset.name }}</h1>
+        <p>{{ dataset.description }}</p>
+    </div>
+    
+    <div class="container">
+        <div class="query-panel">
+            <h2>Query Legacy Plate Early Release</h2>
+            <form id="queryForm" data-dataset-id="{{ dataset.id }}">
+                <!-- Query form will be populated by JavaScript -->
+            </form>
+        </div>
+        
+        <div class="options-panel">
+            <h2>Options</h2>
+            <div id="optionsTableContainer">
+                <!-- Options table will be populated by JavaScript -->
+            </div>
+        </div>
+        
+        <div id="aladinContainer" class="aladin-container hidden"></div>
+    </div>
+    
+    <!-- Shared JavaScript utilities -->
+    <script src="{{ url_for('static', filename='js/utils/query-builder.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/aladin-viewer.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/options-table.js') }}"></script>
+    
+    <!-- Dataset-specific JavaScript -->
+    <script src="{{ url_for('static', filename='js/datasets/legacy_plate.js') }}"></script>
+</body>
+</html>
+
