@@ -1,0 +1,810 @@
+"""
+Flask application for webportal v2
+ALMA Archive Query Interface-inspired astronomical data portal
+"""
+from flask import Flask, render_template, jsonify, request, send_file, redirect
+from flask_cors import CORS
+import os
+from pathlib import Path
+import importlib.util
+import sys
+
+app = Flask(__name__)
+CORS(app)
+
+# Configuration
+app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(__file__), 'static', 'fits')
+app.config['DATASETS_FOLDER'] = os.path.join(os.path.dirname(__file__), 'datasets')
+app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024  # 100MB
+
+# TAP and ADSQ service URLs
+app.config['TAP_SERVICE_URL'] = os.getenv('TAP_SERVICE_URL', 'http://localhost:5051')
+app.config['ADSQ_SERVICE_URL'] = os.getenv('ADSQ_SERVICE_URL', 'http://localhost:5052')
+
+# Ensure directories exist
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+os.makedirs(app.config['DATASETS_FOLDER'], exist_ok=True)
+
+# Dataset registry - loaded at startup
+DATASET_REGISTRY = {}
+
+# WCS cache - in-memory cache for WCS information
+# Key: (dataset_id, filename), Value: WCS tuple (crval1, crval2, crpix1, crpix2, cdelt1, cdelt2, ctype1, ctype2, equinox)
+WCS_CACHE = {}
+WCS_CACHE_MAX_SIZE = 10000  # Maximum number of entries to cache
+
+
+def load_datasets():
+    """Load all available datasets from the datasets folder"""
+    import sys
+    from datasets import base_handler
+    sys.modules['datasets.base_handler'] = base_handler
+    
+    datasets_path = Path(app.config['DATASETS_FOLDER'])
+    
+    for dataset_dir in datasets_path.iterdir():
+        if dataset_dir.is_dir() and (dataset_dir / 'config.py').exists():
+            try:
+                # Import dataset configuration
+                module_name = f"datasets.{dataset_dir.name}.config"
+                spec = importlib.util.spec_from_file_location(
+                    module_name,
+                    dataset_dir / 'config.py'
+                )
+                config_module = importlib.util.module_from_spec(spec)
+                config_module.__package__ = f"datasets.{dataset_dir.name}"
+                spec.loader.exec_module(config_module)
+                
+                dataset_id = dataset_dir.name
+                DATASET_REGISTRY[dataset_id] = {
+                    'id': dataset_id,
+                    'name': config_module.DATASET_NAME,
+                    'description': getattr(config_module, 'DATASET_DESCRIPTION', ''),
+                    'handler': config_module.DatasetHandler(),
+                    'config': config_module
+                }
+                print(f"Loaded dataset: {dataset_id}")
+            except Exception as e:
+                print(f"Error loading dataset {dataset_dir.name}: {e}")
+                import traceback
+                traceback.print_exc()
+
+
+# Load datasets at startup
+with app.app_context():
+    load_datasets()
+
+
+@app.route('/')
+def index():
+    """Main query interface page (ALMA-like)"""
+    datasets = [
+        {
+            'id': ds['id'],
+            'name': ds['name'],
+            'description': ds['description']
+        }
+        for ds in DATASET_REGISTRY.values()
+    ]
+    return render_template('query/index.html', datasets=datasets)
+
+
+@app.route('/datasets')
+def datasets_page():
+    """Dataset selection page - moved from root to /datasets"""
+    datasets = [
+        {
+            'id': ds['id'],
+            'name': ds['name'],
+            'description': ds['description']
+        }
+        for ds in DATASET_REGISTRY.values()
+    ]
+    return render_template('base/index.html', datasets=datasets)
+
+
+@app.route('/api/datasets')
+def list_datasets():
+    """List all available datasets"""
+    datasets = [
+        {
+            'id': ds['id'],
+            'name': ds['name'],
+            'description': ds['description']
+        }
+        for ds in DATASET_REGISTRY.values()
+    ]
+    return jsonify(datasets)
+
+
+@app.route('/api/name-resolver', methods=['POST'])
+def name_resolver():
+    """
+    Name resolver service - supports SIMBAD and Sesame
+    Resolves astronomical object names to coordinates
+    """
+    data = request.get_json()
+    object_name = data.get('name', '').strip()
+    resolver_type = data.get('resolver', 'sesame').lower()  # Default to Sesame
+    
+    if not object_name:
+        return jsonify({'error': 'Object name required'}), 400
+    
+    try:
+        import requests
+        import xml.etree.ElementTree as ET
+        import re
+        
+        if resolver_type == 'sesame':
+            # Use Sesame resolver (default)
+            try:
+                result = _resolve_with_sesame(object_name)
+                # Check if Sesame succeeded
+                if hasattr(result, 'get_json'):
+                    data = result.get_json()
+                    if data.get('success', False):
+                        return result
+                    # Sesame failed, try SIMBAD as fallback
+                    return _resolve_with_simbad(object_name)
+                else:
+                    # Unexpected result format, try SIMBAD
+                    return _resolve_with_simbad(object_name)
+            except Exception as e:
+                # Sesame raised an exception, try SIMBAD as fallback
+                return _resolve_with_simbad(object_name)
+        else:
+            # Use SIMBAD resolver
+            return _resolve_with_simbad(object_name)
+            
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+def _resolve_with_simbad(object_name):
+    """Resolve object name using SIMBAD service"""
+    import requests
+    import xml.etree.ElementTree as ET
+    
+    try:
+        simbad_url = "http://simbad.u-strasbg.fr/simbad/sim-id"
+        params = {
+            'Ident': object_name,
+            'output.format': 'VOTable'
+        }
+        response = requests.get(simbad_url, params=params, timeout=10)
+        
+        if response.status_code == 200:
+            # Parse VOTable XML
+            try:
+                root = ET.fromstring(response.content)
+                
+                # Find field indices for RA_d and DEC_d
+                ra_index = None
+                dec_index = None
+                field_index = 0
+                
+                # Try VOTable 1.2 namespace first
+                for field in root.iter('{http://www.ivoa.net/xml/VOTable/v1.2}FIELD'):
+                    name = field.get('name', '')
+                    if name == 'RA_d':
+                        ra_index = field_index
+                    elif name == 'DEC_d':
+                        dec_index = field_index
+                    field_index += 1
+                
+                # If not found, try VOTable 1.4 namespace
+                if ra_index is None or dec_index is None:
+                    field_index = 0
+                    for field in root.iter('{http://www.ivoa.net/xml/VOTable/v1.4}FIELD'):
+                        name = field.get('name', '')
+                        if name == 'RA_d':
+                            ra_index = field_index
+                        elif name == 'DEC_d':
+                            dec_index = field_index
+                        field_index += 1
+                
+                # Extract values from first data row
+                if ra_index is not None and dec_index is not None:
+                    # Try VOTable 1.2 namespace
+                    for tr in root.iter('{http://www.ivoa.net/xml/VOTable/v1.2}TR'):
+                        tds = tr.findall('{http://www.ivoa.net/xml/VOTable/v1.2}TD')
+                        if len(tds) > max(ra_index, dec_index):
+                            ra_text = tds[ra_index].text if tds[ra_index].text else ''
+                            dec_text = tds[dec_index].text if tds[dec_index].text else ''
+                            
+                            try:
+                                # Remove leading zeros and parse
+                                ra = float(ra_text.strip())
+                                dec = float(dec_text.strip())
+                                
+                                if ra is not None and dec is not None:
+                                    return jsonify({
+                                        'success': True,
+                                        'name': object_name,
+                                        'ra': ra,
+                                        'dec': dec,
+                                        'resolver': 'simbad'
+                                    })
+                            except (ValueError, IndexError):
+                                pass
+                        break
+                    
+                    # Try VOTable 1.4 namespace if 1.2 didn't work
+                    for tr in root.iter('{http://www.ivoa.net/xml/VOTable/v1.4}TR'):
+                        tds = tr.findall('{http://www.ivoa.net/xml/VOTable/v1.4}TD')
+                        if len(tds) > max(ra_index, dec_index):
+                            ra_text = tds[ra_index].text if tds[ra_index].text else ''
+                            dec_text = tds[dec_index].text if tds[dec_index].text else ''
+                            
+                            try:
+                                ra = float(ra_text.strip())
+                                dec = float(dec_text.strip())
+                                
+                                if ra is not None and dec is not None:
+                                    return jsonify({
+                                        'success': True,
+                                        'name': object_name,
+                                        'ra': ra,
+                                        'dec': dec,
+                                        'resolver': 'simbad'
+                                    })
+                            except (ValueError, IndexError):
+                                pass
+                        break
+                
+                # Parsing failed
+                return jsonify({
+                    'success': False,
+                    'error': 'Could not extract coordinates from SIMBAD response'
+                })
+                    
+            except (ET.ParseError, ValueError, IndexError) as e:
+                return jsonify({
+                    'success': False,
+                    'error': f'Could not parse SIMBAD response: {str(e)}'
+                })
+        else:
+            return jsonify({
+                'success': False,
+                'error': 'SIMBAD service unavailable'
+            }), 503
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+
+def _resolve_with_sesame(object_name):
+    """Resolve object name using Sesame service"""
+    import requests
+    import xml.etree.ElementTree as ET
+    import re
+    
+    try:
+        # Try HTTPS first, fallback to HTTP
+        sesame_urls = [
+            "https://cds.u-strasbg.fr/cgi-bin/nph-sesame/-oxp/SNV",
+            "http://cds.u-strasbg.fr/cgi-bin/nph-sesame/-oxp/SNV"
+        ]
+        
+        response = None
+        last_error = None
+        
+        for sesame_url in sesame_urls:
+            try:
+                params = {'name': object_name}
+                response = requests.get(sesame_url, params=params, timeout=10)
+                if response.status_code == 200:
+                    break
+            except (requests.exceptions.RequestException, 
+                    requests.exceptions.ConnectionError,
+                    requests.exceptions.Timeout,
+                    requests.exceptions.SSLError,
+                    Exception) as e:
+                last_error = e
+                continue
+        
+        if response is None or response.status_code != 200:
+            # If all attempts failed, return error to trigger SIMBAD fallback
+            return jsonify({
+                'success': False,
+                'error': f'Sesame service unavailable: {str(last_error) if last_error else "Connection failed"}'
+            })
+        
+        if response.status_code == 200:
+            # Parse XML response
+            try:
+                root = ET.fromstring(response.content)
+                ra = None
+                dec = None
+                
+                # Look for coordinates in Sesame XML - try multiple paths
+                # Path 1: Resolver -> Target -> jpos
+                for resolver in root.findall('.//Resolver'):
+                    for target in resolver.findall('Target'):
+                        jpos = target.find('jpos')
+                        if jpos is not None and jpos.text:
+                            coord_text = jpos.text.strip()
+                            # Parse "RA Dec" format (space-separated)
+                            parts = coord_text.split()
+                            if len(parts) >= 2:
+                                try:
+                                    ra = float(parts[0])
+                                    dec = float(parts[1])
+                                    break
+                                except ValueError:
+                                    pass
+                        if ra is not None:
+                            break
+                    if ra is not None:
+                        break
+                
+                # Path 2: Direct Target -> jpos
+                if ra is None or dec is None:
+                    for target in root.findall('.//Target'):
+                        jpos = target.find('jpos')
+                        if jpos is not None and jpos.text:
+                            coord_text = jpos.text.strip()
+                            parts = coord_text.split()
+                            if len(parts) >= 2:
+                                try:
+                                    ra = float(parts[0])
+                                    dec = float(parts[1])
+                                    break
+                                except ValueError:
+                                    pass
+                
+                if ra is not None and dec is not None:
+                    return jsonify({
+                        'success': True,
+                        'name': object_name,
+                        'ra': ra,
+                        'dec': dec,
+                        'resolver': 'sesame'
+                    })
+                else:
+                    # Try regex fallback as last resort
+                    content = response.text
+                    # Look for patterns like "10.684708 41.268750" or "10.684708 +41.268750"
+                    coord_match = re.search(r'(\d+\.?\d*)\s+([+-]?\d+\.?\d*)', content)
+                    if coord_match:
+                        try:
+                            ra = float(coord_match.group(1))
+                            dec = float(coord_match.group(2))
+                            return jsonify({
+                                'success': True,
+                                'name': object_name,
+                                'ra': ra,
+                                'dec': dec,
+                                'resolver': 'sesame'
+                            })
+                        except ValueError:
+                            pass
+                    
+                    return jsonify({
+                        'success': False,
+                        'error': 'Could not extract coordinates from resolver response'
+                    })
+            except ET.ParseError as e:
+                return jsonify({
+                    'success': False,
+                    'error': f'Could not parse resolver response: {str(e)}'
+                })
+        else:
+            return jsonify({'error': 'Name resolver service unavailable'}), 503
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/query/<dataset_id>', methods=['POST'])
+def query_data(dataset_id):
+    """
+    Generic query endpoint - delegates to dataset-specific handler
+    """
+    if dataset_id not in DATASET_REGISTRY:
+        return jsonify({'error': 'Dataset not found'}), 404
+    
+    data = request.get_json()
+    dataset = DATASET_REGISTRY[dataset_id]
+    handler = dataset['handler']
+    
+    try:
+        # Debug logging
+        print(f"DEBUG /api/query/{dataset_id} received:", flush=True)
+        print(f"  position_type: {data.get('position_type')}", flush=True)
+        print(f"  min_ra: {data.get('min_ra')}, max_ra: {data.get('max_ra')}", flush=True)
+        print(f"  min_dec: {data.get('min_dec')}, max_dec: {data.get('max_dec')}", flush=True)
+        print(f"  All data keys: {list(data.keys())}", flush=True)
+        
+        # Extract position data
+        position_data = _extract_position_data(data)
+        print(f"DEBUG Extracted position_data: {position_data}", flush=True)
+        
+        # Extract common query parameters
+        query_params = {
+            'position_type': data.get('position_type', 'none'),
+            'position_data': position_data,
+            'site_constraints': data.get('sites', []),
+            'year_min': data.get('year_min'),
+            'year_max': data.get('year_max'),
+            'output_format': data.get('format', 'json'),
+            'additional_filters': data.get('filters', {})
+        }
+        
+        print(f"DEBUG Calling handler.query with position_type='{query_params['position_type']}'", flush=True)
+        print(f"DEBUG position_data keys: {list(position_data.keys()) if position_data else 'None'}", flush=True)
+        
+        # Delegate to dataset handler
+        results = handler.query(**query_params)
+        
+        print(f"DEBUG Query returned {len(results)} results", flush=True)
+        if len(results) >= 1000:
+            print(f"WARNING: Query hit LIMIT 1000 - there may be more results!", flush=True)
+            if position_data:
+                print(f"WARNING: Check if DEC constraints were applied! position_data={position_data}", flush=True)
+        
+        # Format output
+        output_format = query_params['output_format']
+        if output_format == 'csv':
+            return _format_csv(results, dataset_id)
+        elif output_format == 'votable':
+            from result_app.backend.formatters import format_votable
+            return format_votable(results, dataset_id)
+        else:
+            return jsonify({
+                'success': True,
+                'count': len(results),
+                'results': results
+            })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+def _extract_position_data(data):
+    """Extract position constraint data from request"""
+    position_type = data.get('position_type', 'none')
+    
+    if position_type == 'rectangle':
+        return {
+            'min_ra': data.get('min_ra'),
+            'min_dec': data.get('min_dec'),
+            'max_ra': data.get('max_ra'),
+            'max_dec': data.get('max_dec')
+        }
+    elif position_type == 'cone':
+        return {
+            'center_ra': data.get('center_ra'),
+            'center_dec': data.get('center_dec'),
+            'radius_arcsec': data.get('radius_arcsec')
+        }
+    elif position_type == 'proximity':
+        return {
+            'positions': data.get('positions', []),
+            'default_radius': data.get('default_radius_arcsec')
+        }
+    return {}
+
+
+def _format_csv(results, dataset_id):
+    """Format results as CSV"""
+    if not results:
+        return '', 204
+    
+    import csv
+    import io
+    
+    output = io.StringIO()
+    if results:
+        writer = csv.DictWriter(output, fieldnames=results[0].keys())
+        writer.writeheader()
+        writer.writerows(results)
+    
+    from flask import Response
+    return Response(
+        output.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': f'attachment; filename={dataset_id}_results.csv'}
+    )
+
+
+# TAP Service Integration
+@app.route('/api/tap/capabilities', methods=['GET'])
+def tap_capabilities():
+    """Proxy TAP capabilities endpoint"""
+    try:
+        import requests
+        response = requests.get(f"{app.config['TAP_SERVICE_URL']}/tap", timeout=5)
+        response.raise_for_status()
+        return jsonify(response.json())
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/tap/tables', methods=['GET'])
+def tap_tables():
+    """Proxy TAP tables endpoint"""
+    try:
+        import requests
+        response = requests.get(f"{app.config['TAP_SERVICE_URL']}/tap/tables", timeout=5)
+        response.raise_for_status()
+        return jsonify(response.json())
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/tap/query', methods=['GET', 'POST'])
+def tap_query():
+    """Proxy TAP query endpoint"""
+    try:
+        import requests
+        
+        if request.method == 'POST':
+            data = request.get_json()
+            query = data.get('query', '')
+            format_type = data.get('format', 'json')
+            maxrec = data.get('maxrec', 2000)
+        else:
+            query = request.args.get('QUERY', '')
+            format_type = request.args.get('FORMAT', 'json')
+            maxrec = request.args.get('MAXREC', 2000)
+        
+        if not query:
+            return jsonify({'error': 'QUERY parameter is required'}), 400
+        
+        params = {
+            'QUERY': query,
+            'FORMAT': format_type,
+            'MAXREC': maxrec
+        }
+        
+        response = requests.get(f"{app.config['TAP_SERVICE_URL']}/tap/sync", params=params, timeout=30)
+        response.raise_for_status()
+        
+        if format_type == 'json':
+            return jsonify(response.json())
+        elif format_type == 'csv':
+            from flask import Response
+            return Response(response.text, mimetype='text/csv')
+        else:  # votable
+            from flask import Response
+            return Response(response.text, mimetype='application/x-votable+xml')
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+# ADSQ Service Integration
+@app.route('/api/adsq/info', methods=['GET'])
+def adsq_info():
+    """Proxy ADSQ info endpoint"""
+    try:
+        import requests
+        response = requests.get(f"{app.config['ADSQ_SERVICE_URL']}/adsq", timeout=5)
+        response.raise_for_status()
+        return jsonify(response.json())
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/adsq/tables', methods=['GET'])
+def adsq_tables():
+    """Proxy ADSQ tables endpoint"""
+    try:
+        import requests
+        response = requests.get(f"{app.config['ADSQ_SERVICE_URL']}/adsq/tables", timeout=5)
+        response.raise_for_status()
+        return jsonify(response.json())
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/adsq/query', methods=['GET', 'POST'])
+def adsq_query():
+    """Proxy ADSQ query endpoint"""
+    try:
+        import requests
+        
+        if request.method == 'POST':
+            data = request.get_json()
+            query = data.get('query', '')
+            format_type = data.get('format', 'json')
+        else:
+            query = request.args.get('query', '')
+            format_type = request.args.get('format', 'json')
+        
+        if not query:
+            return jsonify({'error': 'query parameter is required'}), 400
+        
+        params = {
+            'query': query,
+            'format': format_type
+        }
+        
+        response = requests.get(f"{app.config['ADSQ_SERVICE_URL']}/adsq/query", params=params, timeout=30)
+        response.raise_for_status()
+        
+        if format_type == 'json':
+            return jsonify(response.json())
+        elif format_type == 'csv':
+            from flask import Response
+            return Response(response.text, mimetype='text/csv')
+        else:
+            return jsonify(response.json())
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/fits/<dataset_id>/<path:filename>', methods=['GET', 'HEAD', 'OPTIONS'])
+def serve_fits(dataset_id, filename):
+    """Serve FITS files for a specific dataset with CORS support and WCS generation"""
+    # Handle CORS preflight request
+    if request.method == 'OPTIONS':
+        response = jsonify({})
+        response.headers['Access-Control-Allow-Origin'] = '*'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Range, Accept'
+        response.headers['Access-Control-Max-Age'] = '3600'
+        return response
+    
+    if dataset_id not in DATASET_REGISTRY:
+        response = jsonify({'error': 'Dataset not found'})
+        response.headers['Access-Control-Allow-Origin'] = '*'
+        return response, 404
+    
+    dataset = DATASET_REGISTRY[dataset_id]
+    handler = dataset['handler']
+    
+    # Get FITS file path from handler
+    fits_path = handler.get_fits_path(filename)
+    if not fits_path or not os.path.exists(fits_path):
+        # If not found via handler, try static path
+        static_fits_path = os.path.join(app.config['UPLOAD_FOLDER'], dataset_id, filename)
+        if os.path.exists(static_fits_path):
+            fits_path = static_fits_path
+        else:
+            response = jsonify({'error': 'FITS file not found'})
+            response.headers['Access-Control-Allow-Origin'] = '*'
+            return response, 404
+    
+    # Check if WCS headers exist, if not, try to get from database and add them
+    try:
+        from astropy.io import fits as pyfits
+        from astropy.wcs import WCS
+        
+        # Quick check if WCS exists in file
+        with pyfits.open(fits_path, mode='readonly') as hdul:
+            hdr = hdul[0].header
+            has_wcs = 'CTYPE1' in hdr and 'CTYPE2' in hdr
+        
+        # If no WCS, try to get from database
+        if not has_wcs:
+            try:
+                import psycopg2
+                
+                # Get database connection info
+                db_password = os.getenv('POSTGRES_PASSWORD')
+                if not db_password:
+                    # Try to read from .env file
+                    env_file = '/opt/astrodata/db/.env'
+                    if os.path.exists(env_file):
+                        with open(env_file, 'r') as f:
+                            for line in f:
+                                if line.startswith('POSTGRES_PASSWORD='):
+                                    db_password = line.split('=', 1)[1].strip()
+                                    break
+                
+                if db_password:
+                    conn = psycopg2.connect(
+                        host='localhost',
+                        port=5462,
+                        database='astrodb',
+                        user='postgres',
+                        password=db_password
+                    )
+                    cursor = conn.cursor()
+                    
+                    # Check cache first (fastest option - O(1) lookup)
+                    cache_key = (dataset_id, filename)
+                    if cache_key in WCS_CACHE:
+                        wcs_row = WCS_CACHE[cache_key]
+                        print(f"Using cached WCS for {filename} (cache hit)", flush=True)
+                    else:
+                        # Query for WCS information from wcs_info table
+                        base_filename = os.path.basename(filename)
+                        cursor.execute("""
+                            SELECT w.crval1, w.crval2, w.crpix1, w.crpix2, 
+                                   w.cdelt1, w.cdelt2, w.ctype1, w.ctype2, w.equinox
+                            FROM wcs_info w
+                            JOIN images i ON w.image_id = i.id
+                            WHERE i.rel_path = %s OR i.rel_path LIKE %s
+                            LIMIT 1
+                        """, (filename, f'%{base_filename}'))
+                        
+                        wcs_row = cursor.fetchone()
+                        
+                        # Cache the result if found (and cache not too large)
+                        if wcs_row and len(WCS_CACHE) < WCS_CACHE_MAX_SIZE:
+                            WCS_CACHE[cache_key] = wcs_row
+                            print(f"Cached WCS for {filename} (cache size: {len(WCS_CACHE)})", flush=True)
+                    
+                    if wcs_row:
+                        # WCS found in database - add to FITS file
+                        # wcs_row: (crval1, crval2, crpix1, crpix2, cdelt1, cdelt2, ctype1, ctype2, equinox)
+                        try:
+                            # Create WCS object from database values
+                            w = WCS(naxis=2)
+                            w.wcs.crval = [wcs_row[0], wcs_row[1]]  # crval1, crval2
+                            w.wcs.crpix = [wcs_row[2], wcs_row[3]]  # crpix1, crpix2
+                            w.wcs.cdelt = [wcs_row[4], wcs_row[5]]  # cdelt1, cdelt2
+                            w.wcs.ctype = [wcs_row[6] or 'RA---TAN', wcs_row[7] or 'DEC--TAN']
+                            w.wcs.equinox = wcs_row[8] or 2000.0
+                            
+                            # Update FITS header with WCS
+                            with pyfits.open(fits_path, mode='update') as hdul:
+                                hdul[0].header.update(w.to_header())
+                                # Create temporary file with updated header
+                                import tempfile
+                                temp_fd, temp_fits_path = tempfile.mkstemp(suffix='.fits', prefix='wcs_')
+                                os.close(temp_fd)
+                                hdul.writeto(temp_fits_path, overwrite=True)
+                                fits_path = temp_fits_path
+                            
+                            print(f"Added WCS to {filename} from database (RA={wcs_row[0]:.6f}, DEC={wcs_row[1]:.6f})", flush=True)
+                        except Exception as wcs_error:
+                            print(f"Error adding WCS from database (non-fatal): {wcs_error}", flush=True)
+                    else:
+                        # No WCS in database - try to generate it (fallback)
+                        cursor.execute("""
+                            SELECT ra_deg, dec_deg, hdr_json 
+                            FROM images 
+                            WHERE rel_path = %s OR rel_path LIKE %s
+                            LIMIT 1
+                        """, (filename, f'%{base_filename}'))
+                        
+                        row = cursor.fetchone()
+                        if row and row[0] and row[1]:
+                            ra_deg = row[0]
+                            dec_deg = row[1]
+                            
+                            # Generate WCS using utility
+                            utils_path = os.path.join(os.path.dirname(__file__), 'utils')
+                            if utils_path not in sys.path:
+                                sys.path.insert(0, utils_path)
+                            
+                            from wcs_generator import generate_wcs_from_header
+                            
+                            temp_fits_path = generate_wcs_from_header(
+                                fits_path, 
+                                ra_deg=ra_deg, 
+                                dec_deg=dec_deg
+                            )
+                            fits_path = temp_fits_path
+                            print(f"Generated WCS for {filename} (RA={ra_deg:.6f}, DEC={dec_deg:.6f})", flush=True)
+                    
+                    cursor.close()
+                    conn.close()
+            except Exception as db_error:
+                print(f"Database query error (non-fatal): {db_error}", flush=True)
+    
+    except Exception as e:
+        print(f"Error checking/adding WCS (non-fatal): {e}", flush=True)
+        # Continue with original file
+    
+    # Serve the FITS file
+    response = send_file(fits_path, mimetype='application/fits')
+    
+    # Add CORS headers for Aladin Lite
+    response.headers['Access-Control-Allow-Origin'] = '*'
+    response.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
+    response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Range, Accept'
+    response.headers['Access-Control-Expose-Headers'] = 'Content-Length, Content-Range'
+    
+    # Note: Temporary files created for WCS generation will be cleaned up
+    # by the OS automatically (typically after 10 days of no access)
+    # For production, consider implementing a background cleanup task
+    
+    return response
+
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5050, debug=True)

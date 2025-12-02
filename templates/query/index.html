@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Query - Astronomical Data Portal</title>
+    
+    <!-- Aladin Lite v3 -->
+    <!-- Note: For v3, CSS is embedded in the JavaScript file, so no separate CSS link is needed -->
+    <script type="text/javascript" src="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js" charset="utf-8" crossorigin="anonymous" onload="window.aladinLiteLoaded = true;" onerror="window.aladinLiteError = true;"></script>
+    
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/query.css') }}">
+</head>
+<body>
+    <div class="header">
+        <div class="header-content">
+            <h1>Archive Query</h1>
+            <p>Query Legacy Plate Early Release</p>
+        </div>
+    </div>
+    
+    <div class="container">
+        <div class="query-layout">
+            <!-- Left Panel: Query Form -->
+            <div class="query-panel">
+                <div class="query-form">
+                    <!-- Source Name -->
+                    <div class="form-group">
+                        <label for="sourceName">Source Name</label>
+                        <div class="input-with-button">
+                            <input type="text" id="sourceName" class="form-control" placeholder="e.g., M31, NGC 224, 3C273" />
+                            <button type="button" id="resolveBtn" class="btn-resolve">Resolve</button>
+                        </div>
+                        <div id="resolvedCoords" class="resolved-info hidden"></div>
+                    </div>
+                    
+                    <!-- Position Constraints -->
+                    <div class="form-group">
+                        <label>Position Constraints</label>
+                        <!-- Position Type Selection -->
+                        <div class="radio-group" style="margin-bottom: 1rem;">
+                            <label class="radio-label">
+                                <input type="radio" name="positionType" value="rectangle" checked />
+                                <span>Rectangle</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="positionType" value="cone" />
+                                <span>Cone</span>
+                            </label>
+                        </div>
+                        <!-- Position Table -->
+                        <div id="positionTable" class="position-table-container">
+                            <table class="position-table">
+                                <thead>
+                                    <tr>
+                                        <th></th>
+                                        <th>RA</th>
+                                        <th>DEC</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="position-label">Center</td>
+                                        <td>
+                                            <input type="number" id="centerRA" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                        <td>
+                                            <input type="number" id="centerDec" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                    </tr>
+                                    <tr id="rangeRow">
+                                        <td class="position-label">Range</td>
+                                        <td>
+                                            <input type="number" id="rangeRA" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                        <td>
+                                            <input type="number" id="rangeDec" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                    </tr>
+                                    <tr id="radiusRow" class="hidden">
+                                        <td class="position-label">Radius</td>
+                                        <td>
+                                            <input type="number" id="radius" class="form-control position-input" step="0.000001" placeholder="deg" />
+                                        </td>
+                                        <td>
+                                            <select id="radiusUnit" class="form-control position-input">
+                                                <option value="deg" selected>deg</option>
+                                                <option value="arcsec">arcsec</option>
+                                            </select>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <!-- Additional Filters -->
+                    <div class="form-group">
+                        <label>Additional Filters</label>
+                        <div class="filter-row">
+                            <label>Year Range:</label>
+                            <div class="range-inputs">
+                                <input type="number" id="yearMin" class="form-control" placeholder="Min" />
+                                <span>to</span>
+                                <input type="number" id="yearMax" class="form-control" placeholder="Max" />
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Query Service Selection -->
+                    <div class="form-group">
+                        <label>Query Service</label>
+                        <div class="radio-group">
+                            <label class="radio-label">
+                                <input type="radio" name="queryService" value="dataset" checked />
+                                <span>Dataset Handler</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="queryService" value="adsq" />
+                                <span>ADSQ Service</span>
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <!-- ADSQ Query Input (hidden by default) -->
+                    <div id="sqlQueryGroup" class="form-group hidden">
+                        <label for="sqlQuery">ADQL Query</label>
+                        <textarea id="sqlQuery" class="form-control" rows="5" placeholder="SELECT * FROM images LIMIT 10"></textarea>
+                        <small class="form-text">Enter ADQL query for ADSQ service</small>
+                    </div>
+                    
+                    <!-- Action Buttons -->
+                    <div class="form-actions">
+                        <button type="button" id="submitQuery" class="btn btn-primary">Submit Query</button>
+                        <button type="button" id="resetQuery" class="btn btn-secondary">Reset</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Right Panel: Sky View -->
+            <div class="visualization-panel">
+                <div class="panel-header">
+                    <h2>Sky View</h2>
+                </div>
+                <div id="aladinContainer" class="aladin-container"></div>
+            </div>
+        </div>
+        
+        <!-- Results Panel (initially hidden) -->
+        <div id="resultsPanel" class="results-panel hidden">
+            <div class="panel-header">
+                <h2>Query Results</h2>
+                <div class="results-actions" style="position: relative;">
+                    <button type="button" id="columnsBtn" class="btn btn-sm btn-light" title="Columns">
+                        <i class="fas fa-table-columns"></i>
+                    </button>
+                    <!-- Column visibility popup -->
+                    <div id="columnsPopup" class="columns-popup hidden">
+                        <div class="columns-popup-content">
+                            <div class="columns-popup-header">
+                                <h3>Select Columns</h3>
+                                <button type="button" class="close-popup" id="closeColumnsPopup">&times;</button>
+                            </div>
+                            <div class="columns-popup-body" id="columnsCheckboxList">
+                                <!-- Checkboxes will be populated by JavaScript -->
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" id="exportCSV" class="btn btn-sm">Export CSV</button>
+                    <button type="button" id="exportVOTable" class="btn btn-sm">Export VOTable</button>
+                    <button type="button" id="exportTOPCAT" class="btn btn-sm">Export TOPCAT</button>
+                </div>
+            </div>
+            <div id="resultsContainer"></div>
+        </div>
+    </div>
+    
+    <!-- Logger utility (must be loaded first) -->
+    <script src="{{ url_for('static', filename='js/utils/logger.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/aladin-viewer.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/name-resolver.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/adsq-client.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/query/query-handler.js') }}"></script>
+</body>
+</html>
