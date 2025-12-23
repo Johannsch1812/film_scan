@@ -1,6 +1,7 @@
 """
-Flask application for webportal v2
+Flask application for webportal v3
 ALMA Archive Query Interface-inspired astronomical data portal
+Enhanced with MindDB integration for unified natural language queries
 """
 from flask import Flask, render_template, jsonify, request, send_file, redirect
 from flask_cors import CORS
@@ -400,26 +401,24 @@ def _resolve_with_sesame(object_name):
 @app.route('/api/query/<dataset_id>', methods=['POST'])
 def query_data(dataset_id):
     """
-    Generic query endpoint - delegates to dataset-specific handler
+    Generic query endpoint - uses MindDB if enabled, otherwise delegates to dataset handler
     """
     if dataset_id not in DATASET_REGISTRY:
         return jsonify({'error': 'Dataset not found'}), 404
     
     data = request.get_json()
-    dataset = DATASET_REGISTRY[dataset_id]
-    handler = dataset['handler']
+    
+    # Check if MindDB should be used
+    use_mindsdb = app.config.get('MINDSDB_ENABLED', True) and data.get('use_mindsdb', True)
     
     try:
         # Debug logging
         print(f"DEBUG /api/query/{dataset_id} received:", flush=True)
+        print(f"  use_mindsdb: {use_mindsdb}", flush=True)
         print(f"  position_type: {data.get('position_type')}", flush=True)
-        print(f"  min_ra: {data.get('min_ra')}, max_ra: {data.get('max_ra')}", flush=True)
-        print(f"  min_dec: {data.get('min_dec')}, max_dec: {data.get('max_dec')}", flush=True)
-        print(f"  All data keys: {list(data.keys())}", flush=True)
         
         # Extract position data
         position_data = _extract_position_data(data)
-        print(f"DEBUG Extracted position_data: {position_data}", flush=True)
         
         # Extract common query parameters
         query_params = {
@@ -432,17 +431,42 @@ def query_data(dataset_id):
             'additional_filters': data.get('filters', {})
         }
         
-        print(f"DEBUG Calling handler.query with position_type='{query_params['position_type']}'", flush=True)
-        print(f"DEBUG position_data keys: {list(position_data.keys()) if position_data else 'None'}", flush=True)
-        
-        # Delegate to dataset handler
-        results = handler.query(**query_params)
+        # Use MindDB if enabled
+        if use_mindsdb:
+            try:
+                from utils.mindsdb_query_translator import MindsDBQueryTranslator
+                translator = MindsDBQueryTranslator()
+                
+                # Translate to SQL
+                sql_query = translator.translate_to_sql(dataset_id, query_params)
+                print(f"DEBUG MindDB SQL: {sql_query}", flush=True)
+                
+                # Execute query
+                results = translator.execute_query(sql_query)
+                
+                # Convert results to dict format if needed
+                if results and isinstance(results[0], list):
+                    # Table format - need to get column names
+                    # For now, return as-is (this is a limitation)
+                    results = [{'row': row} for row in results]
+                
+                print(f"DEBUG MindDB query returned {len(results)} results", flush=True)
+                
+            except Exception as mindsdb_error:
+                print(f"WARNING: MindDB query failed, falling back to handler: {mindsdb_error}", flush=True)
+                # Fall back to dataset handler
+                dataset = DATASET_REGISTRY[dataset_id]
+                handler = dataset['handler']
+                results = handler.query(**query_params)
+        else:
+            # Use dataset handler (legacy mode)
+            dataset = DATASET_REGISTRY[dataset_id]
+            handler = dataset['handler']
+            results = handler.query(**query_params)
         
         print(f"DEBUG Query returned {len(results)} results", flush=True)
         if len(results) >= 1000:
             print(f"WARNING: Query hit LIMIT 1000 - there may be more results!", flush=True)
-            if position_data:
-                print(f"WARNING: Check if DEC constraints were applied! position_data={position_data}", flush=True)
         
         # Format output
         output_format = query_params['output_format']
@@ -455,7 +479,8 @@ def query_data(dataset_id):
             return jsonify({
                 'success': True,
                 'count': len(results),
-                'results': results
+                'results': results,
+                'query_engine': 'mindsdb' if use_mindsdb else 'handler'
             })
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -632,6 +657,127 @@ def adsq_query():
             return jsonify(response.json())
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+# MindDB Integration Endpoints
+@app.route('/api/mindsdb/query', methods=['POST'])
+def mindsdb_natural_language_query():
+    """
+    Natural language query endpoint using MindDB
+    Unifies name resolver, coordinate search, year filter, and TAP service
+    """
+    if not app.config.get('MINDSDB_ENABLED', True):
+        return jsonify({'error': 'MindDB is not enabled'}), 503
+    
+    data = request.get_json()
+    query = data.get('query', '').strip()
+    dataset_id = data.get('dataset_id', 'legacy_plate')
+    limit = data.get('limit', 1000)
+    
+    if not query:
+        return jsonify({'error': 'Query is required'}), 400
+    
+    try:
+        from utils.mindsdb_client import MindsDBClient
+        
+        client = MindsDBClient(api_url=app.config['MINDSDB_API_URL'])
+        
+        # For now, this is a placeholder for natural language queries
+        # In full implementation, you would use MindDB's NL-to-SQL capabilities
+        # For now, we'll parse simple queries or use SQL directly
+        
+        # Check if it's already SQL
+        if query.strip().upper().startswith('SELECT'):
+            # Direct SQL query
+            results = client.query_sql(query)
+        else:
+            # Natural language query - not yet fully implemented
+            # This would require training a MindDB model
+            return jsonify({
+                'error': 'Natural language queries not yet fully implemented',
+                'hint': 'Use structured query via /api/query/<dataset_id> or SQL via /api/mindsdb/sql',
+                'example_sql': 'SELECT * FROM astrodb.images WHERE ra_deg BETWEEN 10 AND 11 LIMIT 10'
+            }), 501
+        
+        # Check for errors
+        if isinstance(results, dict) and results.get('type') == 'error':
+            return jsonify({
+                'error': results.get('error_message', 'Query failed'),
+                'details': results
+            }), 400
+        
+        return jsonify({
+            'success': True,
+            'count': len(results) if isinstance(results, list) else 0,
+            'results': results,
+            'query': query
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/mindsdb/sql', methods=['POST'])
+def mindsdb_sql_query():
+    """
+    Direct SQL query endpoint using MindDB
+    """
+    if not app.config.get('MINDSDB_ENABLED', True):
+        return jsonify({'error': 'MindDB is not enabled'}), 503
+    
+    data = request.get_json()
+    sql_query = data.get('query', '').strip()
+    
+    if not sql_query:
+        return jsonify({'error': 'SQL query is required'}), 400
+    
+    if not sql_query.upper().startswith('SELECT'):
+        return jsonify({'error': 'Only SELECT queries are allowed'}), 400
+    
+    try:
+        from utils.mindsdb_client import MindsDBClient
+        
+        client = MindsDBClient(api_url=app.config['MINDSDB_API_URL'])
+        results = client.query_sql(sql_query)
+        
+        # Check for errors
+        if isinstance(results, dict) and results.get('type') == 'error':
+            return jsonify({
+                'error': results.get('error_message', 'Query failed'),
+                'details': results
+            }), 400
+        
+        return jsonify({
+            'success': True,
+            'count': len(results) if isinstance(results, list) else 0,
+            'results': results,
+            'query': sql_query
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/mindsdb/status', methods=['GET'])
+def mindsdb_status():
+    """Check MindDB connection status"""
+    try:
+        from utils.mindsdb_client import MindsDBClient
+        
+        client = MindsDBClient(api_url=app.config.get('MINDSDB_API_URL', 'http://localhost:47334'))
+        is_running = client.ping()
+        
+        return jsonify({
+            'enabled': app.config.get('MINDSDB_ENABLED', True),
+            'api_url': app.config.get('MINDSDB_API_URL', 'http://localhost:47334'),
+            'running': is_running,
+            'status': 'connected' if is_running else 'disconnected'
+        })
+    except Exception as e:
+        return jsonify({
+            'enabled': app.config.get('MINDSDB_ENABLED', True),
+            'running': False,
+            'status': 'error',
+            'error': str(e)
+        }), 503
 
 
 @app.route('/api/fits/<dataset_id>/<path:filename>', methods=['GET', 'HEAD', 'OPTIONS'])
