@@ -4,4 +4,5 @@ gunicorn==21.2.0
 psycopg2-binary==2.9.9
 astropy==6.0.0
 requests==2.31.0
+mindsdb-sdk>=0.1.0
 
