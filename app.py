@@ -757,12 +757,24 @@ def mindsdb_sql_query():
                 'details': results
             }), 400
         
-        # Format results properly for frontend
-        # If results are in table format, include column names
-        column_names = None
+        # Results should already be formatted as list of dicts by translator
+        # But handle edge case where it's still in table format
         if isinstance(results, dict) and results.get('type') == 'table':
             column_names = results.get('column_names', [])
-            results = results.get('data', [])
+            data = results.get('data', [])
+            # Convert to list of dicts
+            if column_names and data:
+                formatted_results = []
+                for row in data:
+                    if isinstance(row, list):
+                        row_dict = {}
+                        for i, col_name in enumerate(column_names):
+                            col_key = col_name if isinstance(col_name, str) else (
+                                col_name[0] if isinstance(col_name, list) and len(col_name) > 0 else f'col_{i}'
+                            )
+                            row_dict[col_key] = row[i] if i < len(row) else None
+                        formatted_results.append(row_dict)
+                results = formatted_results
         
         response_data = {
             'success': True,
@@ -770,9 +782,6 @@ def mindsdb_sql_query():
             'results': results,
             'query': sql_query
         }
-        
-        if column_names:
-            response_data['column_names'] = column_names
         
         return jsonify(response_data)
     except Exception as e:
