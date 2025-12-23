@@ -9,7 +9,10 @@ else
 fi
 
 # Start MindDB using the correct Python path
+# Note: MindDB uses default port 47334 for HTTP API
+# Port can be configured via environment variable MINDSDB_HTTP_PORT
 cd /opt/astrodata/film_scan
-echo "Starting MindDB on port 47334..."
-~/.conda/envs/dataweb/bin/python -m mindsdb --api http --no_studio --port 47334
+export MINDSDB_HTTP_PORT=${MINDSDB_HTTP_PORT:-47334}
+echo "Starting MindDB on port ${MINDSDB_HTTP_PORT}..."
+~/.conda/envs/dataweb/bin/python -m mindsdb --api http --no_studio
 

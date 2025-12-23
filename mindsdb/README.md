@@ -28,6 +28,13 @@ mindsdb/
 
 ### 2. Start MindDB
 
+**Background (recommended):**
+```bash
+cd /opt/astrodata/film_scan
+./webportal/mindsdb/scripts/start_mindsdb.sh
+```
+
+**Foreground (for debugging):**
 ```bash
 cd /opt/astrodata/film_scan
 ./webportal/mindsdb/scripts/run_mindsdb.sh
@@ -35,8 +42,10 @@ cd /opt/astrodata/film_scan
 
 Or directly:
 ```bash
-~/.conda/envs/dataweb/bin/python -m mindsdb --api http --no_studio --port 47334
+~/.conda/envs/dataweb/bin/python -m mindsdb --api http --no_studio
 ```
+
+**Note:** MindDB uses default port 47334 for HTTP API. Port cannot be changed via command-line argument.
 
 ### 3. Connect to PostgreSQL
 
@@ -84,20 +93,49 @@ Into one natural language interface:
 
 ## Service Management
 
-### Start MindDB (background)
+### Start MindDB (background) - Recommended
 ```bash
 cd /opt/astrodata/film_scan
-nohup ~/.conda/envs/dataweb/bin/python -m mindsdb --api http --no_studio --port 47334 > mindsdb.log 2>&1 &
+./webportal/mindsdb/scripts/start_mindsdb.sh
+```
+
+This will:
+- Check if MindDB is already running
+- Start MindDB in background
+- Log output to `webportal/mindsdb/logs/mindsdb.log`
+- Show PID and status
+
+### Start MindDB (foreground) - For debugging
+```bash
+cd /opt/astrodata/film_scan
+./webportal/mindsdb/scripts/run_mindsdb.sh
 ```
 
 ### Stop MindDB
 ```bash
+./webportal/mindsdb/scripts/stop_mindsdb.sh
+```
+
+Or manually:
+```bash
 pkill -f "python -m mindsdb"
+```
+
+### Restart MindDB
+```bash
+./webportal/mindsdb/scripts/restart_mindsdb.sh
 ```
 
 ### Check if MindDB is running
 ```bash
+# Check process
+pgrep -f "python -m mindsdb"
+
+# Check API
 curl http://localhost:47334/api/util/ping
+
+# View logs
+tail -f webportal/mindsdb/logs/mindsdb.log
 ```
 
 ## API Endpoints
