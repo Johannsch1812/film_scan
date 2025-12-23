@@ -388,6 +388,112 @@ def _parse_natural_language_query(query: str, limit: int = 1000) -> str:
     return None
 
 
+def _parse_natural_language_query(query: str, limit: int = 1000) -> str:
+    """
+    Parse natural language query and convert to SQL
+    Supports patterns like:
+    - "find images of [object name]"
+    - "show images of [object name]"
+    - "images of [object name]"
+    - "find images near RA [ra], Dec [dec]"
+    - "show images from [year] to [year]"
+    """
+    import re
+    
+    query_lower = query.lower().strip()
+    
+    # Pattern 1: Find/show images of [object name]
+    # Examples: "find images of Centauro A", "show images of M31"
+    object_pattern = r'(?:find|show|get|search for|look for)\s+(?:images?|observations?|data)\s+(?:of|for)\s+(.+?)(?:\s+from|\s+to|\s+near|\s+between|$)'
+    match = re.search(object_pattern, query_lower)
+    if match:
+        object_name = match.group(1).strip()
+        # Remove trailing words that might be part of date/year filters
+        object_name = re.sub(r'\s+(?:from|to|between|in|during|after|before).*$', '', object_name).strip()
+        
+        if object_name:
+            # Resolve object name to coordinates
+            try:
+                # Use internal name resolver
+                resolver_result = _resolve_with_sesame(object_name)
+                if resolver_result and hasattr(resolver_result, 'get_json'):
+                    result_data = resolver_result.get_json()
+                    if result_data.get('success') and result_data.get('ra') and result_data.get('dec'):
+                        ra = result_data['ra']
+                        dec = result_data['dec']
+                        # Search within 1 degree radius (cone search)
+                        radius_deg = 1.0
+                        # Build SQL query with cone search
+                        sql = f"""
+                        SELECT * FROM astrodb.images 
+                        WHERE ra_deg BETWEEN {ra - radius_deg} AND {ra + radius_deg}
+                        AND dec_deg BETWEEN {dec - radius_deg} AND {dec + radius_deg}
+                        LIMIT {limit}
+                        """
+                        return sql.strip()
+                # If Sesame failed, try SIMBAD
+                resolver_result = _resolve_with_simbad(object_name)
+                if resolver_result and hasattr(resolver_result, 'get_json'):
+                    result_data = resolver_result.get_json()
+                    if result_data.get('success') and result_data.get('ra') and result_data.get('dec'):
+                        ra = result_data['ra']
+                        dec = result_data['dec']
+                        radius_deg = 1.0
+                        sql = f"""
+                        SELECT * FROM astrodb.images 
+                        WHERE ra_deg BETWEEN {ra - radius_deg} AND {ra + radius_deg}
+                        AND dec_deg BETWEEN {dec - radius_deg} AND {dec + radius_deg}
+                        LIMIT {limit}
+                        """
+                        return sql.strip()
+            except Exception as e:
+                # Name resolution failed
+                pass
+    
+    # Pattern 2: Find images near coordinates
+    # Example: "find images near RA 10.5, Dec 41.2"
+    coord_pattern = r'(?:ra|right ascension)\s*:?\s*([0-9.]+).*?(?:dec|declination)\s*:?\s*([+-]?[0-9.]+)'
+    match = re.search(coord_pattern, query_lower)
+    if match:
+        ra = float(match.group(1))
+        dec = float(match.group(2))
+        radius_deg = 1.0
+        sql = f"""
+        SELECT * FROM astrodb.images 
+        WHERE ra_deg BETWEEN {ra - radius_deg} AND {ra + radius_deg}
+        AND dec_deg BETWEEN {dec - radius_deg} AND {dec + radius_deg}
+        LIMIT {limit}
+        """
+        return sql.strip()
+    
+    # Pattern 3: Year range
+    # Example: "find images from 1950 to 1970"
+    year_pattern = r'(?:from|between)\s+(\d{4})\s+(?:to|and)\s+(\d{4})'
+    match = re.search(year_pattern, query_lower)
+    if match:
+        year_min = int(match.group(1))
+        year_max = int(match.group(2))
+        sql = f"""
+        SELECT * FROM astrodb.images 
+        WHERE EXTRACT(YEAR FROM date_o::date) BETWEEN {year_min} AND {year_max}
+        LIMIT {limit}
+        """
+        return sql.strip()
+    
+    # Pattern 4: Count queries
+    # Example: "count images", "how many images"
+    if re.search(r'(?:count|how many|number of)', query_lower):
+        sql = "SELECT COUNT(*) as count FROM astrodb.images"
+        return sql.strip()
+    
+    # Default: return all images (with limit)
+    if re.search(r'(?:all|list|show|get)\s+(?:images?|observations?|data)', query_lower):
+        sql = f"SELECT * FROM astrodb.images LIMIT {limit}"
+        return sql.strip()
+    
+    return None
+
+
 def _resolve_with_sesame(object_name):
     """Resolve object name using Sesame service"""
     import requests
