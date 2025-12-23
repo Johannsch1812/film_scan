@@ -123,12 +123,6 @@ class QueryHandlerV3 {
     }
     
     setQueryMode(mode) {
-        // Prevent switching to natural language mode (not yet implemented)
-        if (mode === 'natural') {
-            alert('Natural language queries are not yet implemented. Please use SQL mode.');
-            mode = 'sql';
-        }
-        
         this.queryMode = mode;
         
         // Update UI
@@ -143,7 +137,7 @@ class QueryHandlerV3 {
         } else {
             document.getElementById('naturalModeBtn').classList.add('active');
             document.getElementById('unifiedQuery').placeholder = 
-                'Natural language queries coming soon!\n\nFor now, please use SQL mode.\nExample: SELECT * FROM astrodb.images WHERE ra_deg BETWEEN 10 AND 11 LIMIT 10';
+                'Enter natural language query...\n\nExamples:\nFind images of M31 from 1950 to 1970\nShow observations near RA 10.5, Dec 41.2\nCount all images in the database';
         }
     }
     
@@ -186,18 +180,8 @@ class QueryHandlerV3 {
             // SQL query via MindDB
             results = await this.executeSQLQuery(query);
         } else {
-            // Natural language query (future)
-            // For now, show helpful error and suggest SQL mode
-            const errorMsg = 'Natural language queries are not yet implemented. Please switch to SQL mode.';
-            alert(errorMsg);
-            // Auto-switch to SQL mode
-            this.setQueryMode('sql');
-            // Try to execute as SQL if it looks like SQL
-            if (query.trim().toUpperCase().startsWith('SELECT')) {
-                results = await this.executeSQLQuery(query);
-            } else {
-                throw new Error(errorMsg);
-            }
+            // Natural language query via MindDB
+            results = await this.executeNaturalLanguageQuery(query);
         }
             
             // Display results
@@ -278,13 +262,59 @@ class QueryHandlerV3 {
     }
     
     async executeNaturalLanguageQuery(query) {
-        // For now, natural language queries are not fully implemented
-        // Show helpful message and suggest using SQL mode
-        throw new Error(
-            'Natural language queries are not yet implemented. ' +
-            'Please use SQL mode instead. ' +
-            'Example: SELECT * FROM astrodb.images WHERE ra_deg BETWEEN 10 AND 11 LIMIT 10'
-        );
+        // Natural language query via MindDB
+        // For now, if it looks like SQL, execute it directly
+        // Otherwise, send to natural language endpoint
+        if (query.trim().toUpperCase().startsWith('SELECT')) {
+            // User entered SQL in natural language mode - execute as SQL
+            return await this.executeSQLQuery(query);
+        }
+        
+        // Send to natural language endpoint
+        const response = await fetch('/api/mindsdb/query', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                query: query,
+                dataset_id: this.currentDataset
+            })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || 'Natural language query failed');
+        }
+        
+        const data = await response.json();
+        
+        if (data.error) {
+            throw new Error(data.error);
+        }
+        
+        // Handle results (same format as SQL)
+        let results = data.results || [];
+        
+        // If results are in table format, convert to list of objects
+        if (Array.isArray(results) && results.length > 0) {
+            if (Array.isArray(results[0]) && typeof results[0][0] !== 'object') {
+                const columnNames = data.column_names || [];
+                if (columnNames.length > 0) {
+                    results = results.map(row => {
+                        const obj = {};
+                        columnNames.forEach((colName, i) => {
+                            const colKey = typeof colName === 'string' ? colName : 
+                                          (Array.isArray(colName) && colName.length > 0 ? colName[0] : `col_${i}`);
+                            obj[colKey] = i < row.length ? row[i] : null;
+                        });
+                        return obj;
+                    });
+                }
+            }
+        }
+        
+        return results;
     }
     
     displayResults(results) {
