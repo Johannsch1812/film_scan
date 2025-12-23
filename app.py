@@ -78,7 +78,7 @@ with app.app_context():
 
 @app.route('/')
 def index():
-    """Main query interface page (ALMA-like)"""
+    """Main query interface page (ALMA-like) - v3 with unified query"""
     datasets = [
         {
             'id': ds['id'],
@@ -87,7 +87,8 @@ def index():
         }
         for ds in DATASET_REGISTRY.values()
     ]
-    return render_template('query/index.html', datasets=datasets)
+    # Use v3 template with unified query interface
+    return render_template('query/index_v3.html', datasets=datasets)
 
 
 @app.route('/datasets')
@@ -735,9 +736,13 @@ def mindsdb_sql_query():
     
     try:
         from utils.mindsdb_client import MindsDBClient
+        from utils.mindsdb_query_translator import MindsDBQueryTranslator
         
         client = MindsDBClient(api_url=app.config['MINDSDB_API_URL'])
-        results = client.query_sql(sql_query)
+        translator = MindsDBQueryTranslator()
+        
+        # Execute query through translator for proper formatting
+        results = translator.execute_query(sql_query)
         
         # Check for errors
         if isinstance(results, dict) and results.get('type') == 'error':
@@ -753,6 +758,9 @@ def mindsdb_sql_query():
             'query': sql_query
         })
     except Exception as e:
+        import traceback
+        print(f"Error in mindsdb_sql_query: {e}", flush=True)
+        print(traceback.format_exc(), flush=True)
         return jsonify({'error': str(e)}), 500
 
 

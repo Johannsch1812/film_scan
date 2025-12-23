@@ -1,0 +1,348 @@
+/**
+ * Query Handler v3 - Unified Query Interface with MindDB
+ * Replaces separate query boxes with single unified query box
+ */
+class QueryHandlerV3 {
+    constructor() {
+        this.aladinViewer = null;
+        this.currentDataset = 'legacy_plate';
+        this.queryMode = 'sql'; // 'sql' or 'natural'
+        this.mindsdbStatus = 'unknown';
+        this.logger = typeof webportalLogger !== 'undefined' ? webportalLogger : null;
+        this.init();
+    }
+    
+    async init() {
+        // Get dataset from URL parameter
+        const urlParams = new URLSearchParams(window.location.search);
+        this.currentDataset = urlParams.get('dataset') || 'legacy_plate';
+        
+        // Initialize Aladin Lite
+        this.aladinViewer = new AladinViewer('aladinContainer');
+        await this.initAladin();
+        
+        // Check MindDB status
+        await this.checkMindsdbStatus();
+        
+        // Set up event listeners
+        this.attachEventListeners();
+        
+        // Set up example query clicks
+        this.setupExampleQueries();
+        
+        if (this.logger) {
+            this.logger.info('QUERY_HANDLER_V3', 'QueryHandler v3 initialized');
+        }
+    }
+    
+    async initAladin() {
+        try {
+            let attempts = 0;
+            const maxAttempts = 50;
+            while (typeof A === 'undefined' && attempts < maxAttempts) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                attempts++;
+            }
+            
+            if (typeof A === 'undefined') {
+                console.warn('Aladin Lite not available');
+                return;
+            }
+            
+            await this.aladinViewer.init(1.0, "0 0");
+        } catch (error) {
+            console.error('Error initializing Aladin:', error);
+        }
+    }
+    
+    async checkMindsdbStatus() {
+        try {
+            const response = await fetch('/api/mindsdb/status');
+            const data = await response.json();
+            
+            this.mindsdbStatus = data.running ? 'connected' : 'disconnected';
+            this.updateMindsdbStatusUI(data);
+        } catch (error) {
+            console.error('Error checking MindDB status:', error);
+            this.mindsdbStatus = 'disconnected';
+            this.updateMindsdbStatusUI({ running: false, status: 'error' });
+        }
+    }
+    
+    updateMindsdbStatusUI(status) {
+        const statusEl = document.getElementById('mindsdbStatus');
+        if (!statusEl) return;
+        
+        if (status.running) {
+            statusEl.className = 'mindsdb-status connected';
+            statusEl.innerHTML = `
+                <span class="status-indicator online"></span>
+                <span>MindDB Connected</span>
+            `;
+        } else {
+            statusEl.className = 'mindsdb-status disconnected';
+            statusEl.innerHTML = `
+                <span class="status-indicator offline"></span>
+                <span>MindDB Disconnected</span>
+            `;
+        }
+    }
+    
+    attachEventListeners() {
+        // Query mode toggle
+        document.getElementById('sqlModeBtn').addEventListener('click', () => {
+            this.setQueryMode('sql');
+        });
+        
+        document.getElementById('naturalModeBtn').addEventListener('click', () => {
+            this.setQueryMode('natural');
+        });
+        
+        // Submit query
+        document.getElementById('submitQuery').addEventListener('click', () => {
+            this.handleSubmitQuery();
+        });
+        
+        // Clear query
+        document.getElementById('clearQuery').addEventListener('click', () => {
+            this.handleClearQuery();
+        });
+        
+        // Format SQL (placeholder)
+        document.getElementById('formatQuery').addEventListener('click', () => {
+            this.handleFormatQuery();
+        });
+        
+        // Enter key to submit (Ctrl+Enter or Cmd+Enter)
+        document.getElementById('unifiedQuery').addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                this.handleSubmitQuery();
+            }
+        });
+    }
+    
+    setQueryMode(mode) {
+        this.queryMode = mode;
+        
+        // Update UI
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.classList.remove('active');
+        });
+        
+        if (mode === 'sql') {
+            document.getElementById('sqlModeBtn').classList.add('active');
+            document.getElementById('unifiedQuery').placeholder = 
+                'Enter SQL query...\n\nExamples:\nSELECT * FROM astrodb.images WHERE ra_deg BETWEEN 10 AND 11 LIMIT 10';
+        } else {
+            document.getElementById('naturalModeBtn').classList.add('active');
+            document.getElementById('unifiedQuery').placeholder = 
+                'Enter natural language query...\n\nExamples:\nFind images of M31 from 1950 to 1970\nShow observations near RA 10.5, Dec 41.2';
+        }
+    }
+    
+    setupExampleQueries() {
+        document.querySelectorAll('.example-item').forEach(item => {
+            item.addEventListener('click', () => {
+                const query = item.getAttribute('data-query');
+                if (query) {
+                    document.getElementById('unifiedQuery').value = query;
+                    // Scroll to top of textarea
+                    document.getElementById('unifiedQuery').scrollTop = 0;
+                }
+            });
+        });
+    }
+    
+    async handleSubmitQuery() {
+        const queryInput = document.getElementById('unifiedQuery');
+        const query = queryInput.value.trim();
+        
+        if (!query) {
+            alert('Please enter a query');
+            return;
+        }
+        
+        if (this.logger) {
+            this.logger.info('QUERY_V3', 'Submitting query', { mode: this.queryMode, query: query.substring(0, 100) });
+        }
+        
+        // Disable submit button
+        const submitBtn = document.getElementById('submitQuery');
+        const originalText = submitBtn.innerHTML;
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Executing...';
+        
+        try {
+            let results;
+            
+            if (this.queryMode === 'sql') {
+                // SQL query via MindDB
+                results = await this.executeSQLQuery(query);
+            } else {
+                // Natural language query (future)
+                results = await this.executeNaturalLanguageQuery(query);
+            }
+            
+            // Display results
+            this.displayResults(results);
+            
+            // Update Aladin viewer if results have coordinates
+            this.updateAladinViewer(results);
+            
+        } catch (error) {
+            console.error('Query error:', error);
+            alert('Query failed: ' + error.message);
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalText;
+        }
+    }
+    
+    async executeSQLQuery(query) {
+        const response = await fetch('/api/mindsdb/sql', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                query: query
+            })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || 'Query failed');
+        }
+        
+        const data = await response.json();
+        
+        if (data.error) {
+            throw new Error(data.error);
+        }
+        
+        return data.results || [];
+    }
+    
+    async executeNaturalLanguageQuery(query) {
+        // For now, natural language queries are not fully implemented
+        // This is a placeholder for future implementation
+        const response = await fetch('/api/mindsdb/query', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                query: query,
+                dataset_id: this.currentDataset
+            })
+        });
+        
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || 'Natural language query not yet implemented');
+        }
+        
+        const data = await response.json();
+        
+        if (data.error) {
+            throw new Error(data.error);
+        }
+        
+        return data.results || [];
+    }
+    
+    displayResults(results) {
+        const resultsPanel = document.getElementById('resultsPanel');
+        const resultsContainer = document.getElementById('resultsContainer');
+        
+        if (!results || results.length === 0) {
+            resultsContainer.innerHTML = '<p class="text-muted">No results found</p>';
+            resultsPanel.classList.remove('hidden');
+            return;
+        }
+        
+        // Convert results to table format
+        let html = '<table class="results-table"><thead><tr>';
+        
+        // Get column names from first result
+        const columns = Object.keys(results[0]);
+        columns.forEach(col => {
+            html += `<th>${col}</th>`;
+        });
+        html += '</tr></thead><tbody>';
+        
+        // Add rows
+        results.forEach(row => {
+            html += '<tr>';
+            columns.forEach(col => {
+                const value = row[col];
+                html += `<td>${value !== null && value !== undefined ? value : ''}</td>`;
+            });
+            html += '</tr>';
+        });
+        
+        html += '</tbody></table>';
+        
+        resultsContainer.innerHTML = html;
+        resultsPanel.classList.remove('hidden');
+        
+        // Scroll to results
+        resultsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    
+    updateAladinViewer(results) {
+        if (!this.aladinViewer || !results || results.length === 0) return;
+        
+        // Extract coordinates from results
+        const coords = results
+            .filter(r => r.ra_deg !== null && r.dec_deg !== null)
+            .map(r => ({ ra: r.ra_deg, dec: r.dec_deg }))
+            .slice(0, 100); // Limit to 100 points
+        
+        if (coords.length > 0) {
+            // Center on first coordinate
+            const first = coords[0];
+            this.aladinViewer.setCenter(first.ra, first.dec);
+            
+            // Add markers for all coordinates
+            coords.forEach(coord => {
+                this.aladinViewer.addMarker(coord.ra, coord.dec);
+            });
+        }
+    }
+    
+    handleClearQuery() {
+        document.getElementById('unifiedQuery').value = '';
+        document.getElementById('resultsPanel').classList.add('hidden');
+    }
+    
+    handleFormatQuery() {
+        const queryInput = document.getElementById('unifiedQuery');
+        const query = queryInput.value.trim();
+        
+        if (!query) return;
+        
+        // Simple SQL formatting (basic indentation)
+        // For full formatting, would need a SQL formatter library
+        try {
+            // Basic formatting: uppercase keywords, add line breaks
+            let formatted = query
+                .replace(/\b(SELECT|FROM|WHERE|AND|OR|ORDER BY|GROUP BY|LIMIT|JOIN|INNER JOIN|LEFT JOIN|RIGHT JOIN)\b/gi, (match) => {
+                    return '\n' + match.toUpperCase();
+                })
+                .replace(/\s+/g, ' ')
+                .trim();
+            
+            queryInput.value = formatted;
+        } catch (error) {
+            console.warn('Formatting error:', error);
+        }
+    }
+}
+
+// Initialize when DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+    window.queryHandler = new QueryHandlerV3();
+});
+
