@@ -160,7 +160,11 @@ class MindsDBQueryTranslator:
                         row_dict = {}
                         for i, col_name in enumerate(column_names):
                             if i < len(row):
-                                row_dict[col_name] = row[i]
+                                # Handle column name - could be string or list
+                                col_key = col_name if isinstance(col_name, str) else (
+                                    col_name[0] if isinstance(col_name, list) and len(col_name) > 0 else f'col_{i}'
+                                )
+                                row_dict[col_key] = row[i]
                         formatted_results.append(row_dict)
                     elif isinstance(row, dict):
                         formatted_results.append(row)

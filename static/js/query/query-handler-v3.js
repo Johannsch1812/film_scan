@@ -237,7 +237,44 @@ class QueryHandlerV3 {
             throw new Error(data.error);
         }
         
-        return data.results || [];
+        // Handle different result formats from MindDB
+        let results = data.results || [];
+        
+        // If results are in table format (list of lists), convert to list of objects
+        if (Array.isArray(results) && results.length > 0) {
+            // Check if first element is an array (table format with column names)
+            if (Array.isArray(results[0]) && typeof results[0][0] !== 'object') {
+                // This is table format - we need column names
+                const columnNames = data.column_names || [];
+                
+                if (columnNames.length > 0) {
+                    // Convert to list of objects using column names
+                    results = results.map(row => {
+                        const obj = {};
+                        columnNames.forEach((colName, i) => {
+                            // Handle column name - could be string or array
+                            const colKey = typeof colName === 'string' ? colName : 
+                                          (Array.isArray(colName) && colName.length > 0 ? colName[0] : `col_${i}`);
+                            obj[colKey] = i < row.length ? row[i] : null;
+                        });
+                        return obj;
+                    });
+                } else {
+                    // No column names - use generic names
+                    const columnCount = results[0] ? results[0].length : 0;
+                    const genericNames = Array.from({length: columnCount}, (_, i) => `column_${i}`);
+                    results = results.map(row => {
+                        const obj = {};
+                        genericNames.forEach((colName, i) => {
+                            obj[colName] = i < row.length ? row[i] : null;
+                        });
+                        return obj;
+                    });
+                }
+            }
+        }
+        
+        return results;
     }
     
     async executeNaturalLanguageQuery(query) {
