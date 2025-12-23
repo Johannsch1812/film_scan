@@ -17,3 +17,7 @@ htmlcov/
 *.log
 backup
 
+# Archive directories (local snapshots, not version controlled)
+../archive/
+archive/
+
