@@ -194,17 +194,17 @@ class MindsDBClient:
                 return response  # Return error dict so caller can check
             
             # Parse response format - MindDB returns data in different formats
+            # For table format, return the full structure (not just data) so column_names are preserved
             if isinstance(response, dict):
-                if 'data' in response:
+                if 'type' in response and response['type'] == 'table':
+                    # Table format - return full structure to preserve column_names
+                    return response
+                elif 'data' in response:
                     return response['data']
                 elif 'rows' in response:
                     return response['rows']
                 elif 'result' in response:
                     return response['result']
-                elif 'type' in response and response['type'] == 'table':
-                    # Table format response
-                    if 'data' in response:
-                        return response['data']
             elif isinstance(response, list):
                 return response
             
