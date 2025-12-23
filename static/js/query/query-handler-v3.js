@@ -386,22 +386,56 @@ class QueryHandlerV3 {
         const queryInput = document.getElementById('unifiedQuery');
         const query = queryInput.value.trim();
         
-        if (!query) return;
+        if (!query) {
+            alert('Please enter a SQL query to format');
+            return;
+        }
         
         // Simple SQL formatting (basic indentation)
         // For full formatting, would need a SQL formatter library
         try {
-            // Basic formatting: uppercase keywords, add line breaks
-            let formatted = query
-                .replace(/\b(SELECT|FROM|WHERE|AND|OR|ORDER BY|GROUP BY|LIMIT|JOIN|INNER JOIN|LEFT JOIN|RIGHT JOIN)\b/gi, (match) => {
-                    return '\n' + match.toUpperCase();
-                })
-                .replace(/\s+/g, ' ')
+            // Step 1: Uppercase keywords
+            let formatted = query.replace(/\b(SELECT|FROM|WHERE|AND|OR|ORDER BY|GROUP BY|LIMIT|JOIN|INNER JOIN|LEFT JOIN|RIGHT JOIN|BETWEEN|AS|COUNT|SUM|AVG|MAX|MIN|DISTINCT|HAVING|UNION|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TABLE|INDEX|DATABASE)\b/gi, (match) => {
+                return match.toUpperCase();
+            });
+            
+            // Step 2: Add line breaks before major clauses (but preserve existing structure)
+            formatted = formatted
+                .replace(/\s+FROM\s+/gi, '\nFROM ')
+                .replace(/\s+WHERE\s+/gi, '\nWHERE ')
+                .replace(/\s+ORDER BY\s+/gi, '\nORDER BY ')
+                .replace(/\s+GROUP BY\s+/gi, '\nGROUP BY ')
+                .replace(/\s+HAVING\s+/gi, '\nHAVING ')
+                .replace(/\s+LIMIT\s+/gi, '\nLIMIT ')
+                .replace(/\s+JOIN\s+/gi, '\nJOIN ')
+                .replace(/\s+INNER JOIN\s+/gi, '\nINNER JOIN ')
+                .replace(/\s+LEFT JOIN\s+/gi, '\nLEFT JOIN ')
+                .replace(/\s+RIGHT JOIN\s+/gi, '\nRIGHT JOIN ')
+                .replace(/\s+AND\s+/gi, '\n  AND ')
+                .replace(/\s+OR\s+/gi, '\n  OR ');
+            
+            // Step 3: Clean up multiple spaces (but preserve newlines)
+            formatted = formatted
+                .replace(/[ \t]+/g, ' ')  // Multiple spaces/tabs to single space
+                .replace(/[ \t]*\n[ \t]*/g, '\n')  // Clean up around newlines
                 .trim();
             
             queryInput.value = formatted;
+            
+            // Show success feedback
+            const btn = document.getElementById('formatQuery');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-check"></i> Formatted!';
+            btn.classList.add('btn-success');
+            btn.classList.remove('btn-light');
+            setTimeout(() => {
+                btn.innerHTML = originalText;
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-light');
+            }, 1500);
         } catch (error) {
-            console.warn('Formatting error:', error);
+            console.error('Formatting error:', error);
+            alert('Error formatting SQL query: ' + error.message);
         }
     }
 }
