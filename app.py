@@ -701,7 +701,7 @@ def mindsdb_natural_language_query():
             # This would require training a MindDB model
             return jsonify({
                 'error': 'Natural language queries not yet fully implemented',
-                'hint': 'Use structured query via /api/query/<dataset_id> or SQL via /api/mindsdb/sql',
+                'hint': 'Use SQL queries via the SQL mode, or try: SELECT * FROM astrodb.images WHERE ra_deg BETWEEN 10 AND 11 LIMIT 10',
                 'example_sql': 'SELECT * FROM astrodb.images WHERE ra_deg BETWEEN 10 AND 11 LIMIT 10'
             }), 501
         
@@ -757,12 +757,24 @@ def mindsdb_sql_query():
                 'details': results
             }), 400
         
-        return jsonify({
+        # Format results properly for frontend
+        # If results are in table format, include column names
+        column_names = None
+        if isinstance(results, dict) and results.get('type') == 'table':
+            column_names = results.get('column_names', [])
+            results = results.get('data', [])
+        
+        response_data = {
             'success': True,
             'count': len(results) if isinstance(results, list) else 0,
             'results': results,
             'query': sql_query
-        })
+        }
+        
+        if column_names:
+            response_data['column_names'] = column_names
+        
+        return jsonify(response_data)
     except Exception as e:
         import traceback
         print(f"Error in mindsdb_sql_query: {e}", flush=True)

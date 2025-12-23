@@ -301,7 +301,7 @@ class QueryHandlerV3 {
         if (coords.length > 0) {
             // Center on first coordinate
             const first = coords[0];
-            this.aladinViewer.setCenter(first.ra, first.dec);
+            this.aladinViewer.setTarget(first.ra, first.dec);
             
             // Add markers for all coordinates
             coords.forEach(coord => {
