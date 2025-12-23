@@ -22,6 +22,10 @@ app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024  # 100MB
 app.config['TAP_SERVICE_URL'] = os.getenv('TAP_SERVICE_URL', 'http://localhost:5051')
 app.config['ADSQ_SERVICE_URL'] = os.getenv('ADSQ_SERVICE_URL', 'http://localhost:5052')
 
+# MindDB configuration
+app.config['MINDSDB_API_URL'] = os.getenv('MINDSDB_API_URL', 'http://localhost:47334')
+app.config['MINDSDB_ENABLED'] = os.getenv('MINDSDB_ENABLED', 'true').lower() == 'true'
+
 # Ensure directories exist
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(app.config['DATASETS_FOLDER'], exist_ok=True)
@@ -681,7 +685,8 @@ def mindsdb_natural_language_query():
     try:
         from utils.mindsdb_client import MindsDBClient
         
-        client = MindsDBClient(api_url=app.config['MINDSDB_API_URL'])
+        mindsdb_url = app.config.get('MINDSDB_API_URL', 'http://localhost:47334')
+        client = MindsDBClient(api_url=mindsdb_url)
         
         # For now, this is a placeholder for natural language queries
         # In full implementation, you would use MindDB's NL-to-SQL capabilities
@@ -738,8 +743,9 @@ def mindsdb_sql_query():
         from utils.mindsdb_client import MindsDBClient
         from utils.mindsdb_query_translator import MindsDBQueryTranslator
         
-        client = MindsDBClient(api_url=app.config['MINDSDB_API_URL'])
-        translator = MindsDBQueryTranslator()
+        mindsdb_url = app.config.get('MINDSDB_API_URL', 'http://localhost:47334')
+        client = MindsDBClient(api_url=mindsdb_url)
+        translator = MindsDBQueryTranslator(api_url=mindsdb_url)
         
         # Execute query through translator for proper formatting
         results = translator.execute_query(sql_query)
@@ -770,7 +776,8 @@ def mindsdb_status():
     try:
         from utils.mindsdb_client import MindsDBClient
         
-        client = MindsDBClient(api_url=app.config.get('MINDSDB_API_URL', 'http://localhost:47334'))
+        mindsdb_url = app.config.get('MINDSDB_API_URL', 'http://localhost:47334')
+        client = MindsDBClient(api_url=mindsdb_url)
         is_running = client.ping()
         
         return jsonify({

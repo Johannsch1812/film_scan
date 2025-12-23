@@ -13,8 +13,14 @@ class MindsDBQueryTranslator:
     Unifies: name resolver, coordinate search, year filter, TAP service
     """
     
-    def __init__(self):
-        self.client = MindsDBClient()
+    def __init__(self, api_url: str = None):
+        """
+        Initialize query translator
+        
+        Args:
+            api_url: MindDB API URL (optional, defaults to environment variable)
+        """
+        self.client = MindsDBClient(api_url=api_url)
     
     def translate_to_sql(self, dataset_id: str, query_params: Dict[str, Any]) -> str:
         """
