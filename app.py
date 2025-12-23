@@ -395,12 +395,15 @@ def _parse_natural_language_query(query: str, limit: int = 1000) -> str:
     - "find images of [object name]"
     - "show images of [object name]"
     - "images of [object name]"
+    - "query: find images of [object name]"
     - "find images near RA [ra], Dec [dec]"
     - "show images from [year] to [year]"
     """
     import re
     
-    query_lower = query.lower().strip()
+    # Remove "query:" prefix if present (from frontend)
+    query_clean = re.sub(r'^query:\s*', '', query, flags=re.IGNORECASE).strip()
+    query_lower = query_clean.lower().strip()
     
     # Pattern 1: Find/show images of [object name]
     # Examples: "find images of Centauro A", "show images of M31"
