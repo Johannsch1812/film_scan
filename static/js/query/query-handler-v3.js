@@ -223,17 +223,22 @@ class QueryHandlerV3 {
         
         try {
             let results;
+            let resultCount;
             
-        if (this.queryMode === 'sql') {
-            // SQL query via MindDB
-            results = await this.executeSQLQuery(query);
-        } else {
-            // Natural language query via MindDB
-            results = await this.executeNaturalLanguageQuery(query);
-        }
+            if (this.queryMode === 'sql') {
+                // SQL query via MindDB
+                const result = await this.executeSQLQuery(query);
+                results = result.results || result;
+                resultCount = result.count || results.length;
+            } else {
+                // Natural language query via MindDB
+                const result = await this.executeNaturalLanguageQuery(query);
+                results = result.results || result;
+                resultCount = result.count || results.length;
+            }
             
             // Display results
-            this.displayResults(results, data.count || results.length);
+            this.displayResults(results, resultCount);
             
             // Update Aladin viewer if results have coordinates
             this.updateAladinViewer(results);
@@ -306,7 +311,11 @@ class QueryHandlerV3 {
             }
         }
         
-        return results;
+        // Return both results and count
+        return {
+            results: results,
+            count: data.count || results.length
+        };
     }
     
     async executeNaturalLanguageQuery(query) {
@@ -362,7 +371,11 @@ class QueryHandlerV3 {
             }
         }
         
-        return results;
+        // Return both results and count
+        return {
+            results: results,
+            count: data.count || results.length
+        };
     }
     
     displayResults(results, count) {
