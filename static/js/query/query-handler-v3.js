@@ -623,10 +623,14 @@ class QueryHandlerV3 {
             console.error('WARNING: sortedKeys is empty when building header!');
             html += '<th colspan="100">No columns to display</th>';
         } else {
-            sortedKeys.forEach(key => {
+            sortedKeys.forEach((key, index) => {
                 const isVisible = this.columnVisibility[key] !== false;
                 const displayStyle = isVisible ? '' : 'display: none;';
                 const displayName = columnDisplayNames[key] || key;
+                // Debug first few columns
+                if (index < 3) {
+                    console.log(`DEBUG header - key: ${key}, isVisible: ${isVisible}, displayStyle: "${displayStyle}"`);
+                }
                 html += `<th data-column="${key}" style="${displayStyle}">${displayName}</th>`;
             });
         }
@@ -669,7 +673,7 @@ class QueryHandlerV3 {
                 console.error('WARNING: sortedKeys is empty when building row!');
                 html += '<td colspan="100">No columns to display</td>';
             } else {
-                sortedKeys.forEach(key => {
+                sortedKeys.forEach((key, colIndex) => {
                     const value = row[key];
                     let displayValue = value !== null && value !== undefined ? value : '';
                     // Format numbers to 3 decimal places
@@ -678,6 +682,11 @@ class QueryHandlerV3 {
                     }
                     const isVisible = this.columnVisibility[key] !== false;
                     const displayStyle = isVisible ? '' : 'display: none;';
+                    
+                    // Debug first row, first few columns
+                    if (rowIndex === 0 && colIndex < 3) {
+                        console.log(`DEBUG row - key: ${key}, value: ${displayValue}, isVisible: ${isVisible}, displayStyle: "${displayStyle}"`);
+                    }
                     
                     // Make fits_file column visually distinct
                     if (key.toLowerCase() === 'fits_file' && displayValue) {
