@@ -2,7 +2,7 @@
 
 .query-layout {
     display: grid;
-    grid-template-columns: 400px 1fr;
+    grid-template-columns: 600px 1fr;
     gap: 1.5rem;
     margin-bottom: 1.5rem;
 }
@@ -16,6 +16,8 @@
 
 .query-form {
     padding: 1.5rem;
+    width: 100%;
+    box-sizing: border-box;
 }
 
 .form-group {
@@ -541,6 +543,21 @@
 @media (max-width: 1200px) {
     .query-layout {
         grid-template-columns: 1fr;
+    }
+    
+    .query-actions {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    
+    .query-actions > div {
+        width: 100%;
+        display: flex;
+        gap: 0.75rem;
+    }
+    
+    .query-actions .btn {
+        flex: 1;
     }
     
     .visualization-panel {

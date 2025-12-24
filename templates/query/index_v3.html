@@ -74,8 +74,19 @@
         
         .query-actions {
             display: flex;
-            gap: 1rem;
+            flex-wrap: wrap;
+            gap: 0.75rem;
             margin-top: 1rem;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .query-actions .btn {
+            flex: 0 0 auto;
+        }
+        
+        .query-actions #formatQuery {
+            margin-left: 0;
         }
         
         .query-mode-toggle {
