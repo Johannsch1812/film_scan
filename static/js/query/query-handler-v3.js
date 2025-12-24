@@ -439,6 +439,22 @@ class QueryHandlerV3 {
             return;
         }
         
+        // Ensure results are properly formatted (array of objects)
+        if (!Array.isArray(results)) {
+            console.error('Results is not an array:', typeof results, results);
+            resultsContainer.innerHTML = '<p style="padding: 2rem; text-align: center; color: #666;">Invalid results format.</p>';
+            return;
+        }
+        
+        // Debug: Log first result structure
+        if (results.length > 0) {
+            console.log('First result keys:', Object.keys(results[0]));
+            console.log('First result sample:', Object.keys(results[0]).slice(0, 10).reduce((obj, key) => {
+                obj[key] = results[0][key];
+                return obj;
+            }, {}));
+        }
+        
         // Initialize column visibility if not exists
         if (!this.columnVisibility) {
             this.columnVisibility = {};
