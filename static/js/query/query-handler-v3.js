@@ -6,7 +6,7 @@ class QueryHandlerV3 {
     constructor() {
         this.aladinViewer = null;
         this.currentDataset = 'legacy_plate';
-        this.queryMode = 'sql'; // 'sql' or 'natural'
+        this.queryMode = 'natural'; // 'sql' or 'natural' - default to natural language
         this.mindsdbStatus = 'unknown';
         this.logger = typeof webportalLogger !== 'undefined' ? webportalLogger : null;
         this.columnVisibility = {}; // Track column visibility

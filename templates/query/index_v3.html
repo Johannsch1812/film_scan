@@ -39,8 +39,8 @@
         
         #unifiedQuery:focus {
             outline: none;
-            border-color: #007bff;
-            box-shadow: 0 0 0 3px rgba(0, 123, 255, 0.1);
+            border-color: #ff9800;
+            box-shadow: 0 0 0 3px rgba(255, 152, 0, 0.1);
         }
         
         .query-examples {
@@ -94,9 +94,9 @@
         }
         
         .mode-btn.active {
-            background: #007bff;
+            background: #ff9800;
             color: white;
-            border-color: #007bff;
+            border-color: #ff9800;
         }
         
     </style>
@@ -116,11 +116,11 @@
                 <div class="query-form">
                     <!-- Query Mode Toggle -->
                     <div class="query-mode-toggle">
-                        <button class="mode-btn active" data-mode="sql" id="sqlModeBtn">
-                            <i class="fas fa-database"></i> SQL Query
-                        </button>
-                        <button class="mode-btn" data-mode="natural" id="naturalModeBtn">
+                        <button class="mode-btn active" data-mode="natural" id="naturalModeBtn">
                             <i class="fas fa-comments"></i> Natural Language
+                        </button>
+                        <button class="mode-btn" data-mode="sql" id="sqlModeBtn">
+                            <i class="fas fa-database"></i> SQL Query
                         </button>
                     </div>
                     
@@ -183,12 +183,24 @@
         <div id="resultsPanel" class="results-panel hidden">
             <div class="panel-header">
                 <h2>Query Results</h2>
-                <div class="results-actions">
+                <div class="results-actions" style="position: relative;">
                     <button type="button" id="columnsBtn" class="btn btn-sm btn-light" title="Columns">
                         <i class="fas fa-table-columns"></i>
                     </button>
+                    <div id="columnsPopup" class="columns-popup hidden">
+                        <div class="columns-popup-content">
+                            <div class="columns-popup-header">
+                                <h3>Select Columns</h3>
+                                <button type="button" class="close-popup" id="closeColumnsPopup">&times;</button>
+                            </div>
+                            <div class="columns-popup-body" id="columnsCheckboxList">
+                                <!-- Checkboxes will be populated by JavaScript -->
+                            </div>
+                        </div>
+                    </div>
                     <button type="button" id="exportCSV" class="btn btn-sm">Export CSV</button>
                     <button type="button" id="exportVOTable" class="btn btn-sm">Export VOTable</button>
+                    <button type="button" id="exportTOPCAT" class="btn btn-sm">Export TOPCAT</button>
                 </div>
             </div>
             <div id="resultsContainer"></div>
