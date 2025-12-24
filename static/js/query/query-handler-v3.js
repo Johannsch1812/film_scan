@@ -521,10 +521,18 @@ class QueryHandlerV3 {
         const hiddenColumns = ['id', 'dec_str', 'ra_str', 'rel_path', 'hdr_json', 'sha256', 'ra_deg', 'dec_deg', 'fits_file'];
         const displayKeys = allKeys.filter(key => !hiddenColumns.includes(key.toLowerCase()));
         
+        // Debug: Check if we have keys
+        if (displayKeys.length === 0) {
+            console.warn('No display keys found. All keys:', allKeys);
+        }
+        
         // Store all columns for column visibility management
         this.allColumns = displayKeys;
         
         // Initialize column visibility (all visible by default if not set)
+        if (!this.columnVisibility) {
+            this.columnVisibility = {};
+        }
         displayKeys.forEach(key => {
             if (this.columnVisibility[key] === undefined) {
                 this.columnVisibility[key] = true;
@@ -532,7 +540,8 @@ class QueryHandlerV3 {
         });
         
         // Sort display keys by rank (unranked columns go to the end)
-        const sortedKeys = displayKeys.sort((a, b) => {
+        // Create a copy to avoid mutating the original array
+        const sortedKeys = [...displayKeys].sort((a, b) => {
             const rankA = columnRanks[a.toLowerCase()] || 999;
             const rankB = columnRanks[b.toLowerCase()] || 999;
             if (rankA !== rankB) {
@@ -541,6 +550,9 @@ class QueryHandlerV3 {
             // If same rank, sort alphabetically
             return a.localeCompare(b);
         });
+        
+        // Debug: Log sorted keys
+        console.log('Display keys:', displayKeys.length, 'Sorted keys:', sortedKeys.length, sortedKeys.slice(0, 10));
         
         // Store original results for filtering
         this.originalResults = results;
