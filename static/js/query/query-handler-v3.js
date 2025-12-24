@@ -690,7 +690,7 @@ class QueryHandlerV3 {
                     
                     // Make fits_file column visually distinct
                     if (key.toLowerCase() === 'fits_file' && displayValue) {
-                        const combinedStyle = displayStyle ? `${displayStyle} color: #4a90e2; text-decoration: underline; font-weight: 500;` : 'color: #4a90e2; text-decoration: underline; font-weight: 500;';
+                        const combinedStyle = displayStyle ? `${displayStyle} color: #ff9800; text-decoration: underline; font-weight: 500;` : 'color: #ff9800; text-decoration: underline; font-weight: 500;';
                         html += `<td data-column="${key}" style="${combinedStyle}" class="fits-file-cell" data-fits-file="${escapedFitsFile}" data-ra="${raValue}" data-dec="${decValue}">${displayValue}</td>`;
                     } else {
                         html += `<td data-column="${key}" style="${displayStyle}">${displayValue}</td>`;
