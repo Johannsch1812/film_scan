@@ -9,6 +9,8 @@ class QueryHandlerV3 {
         this.queryMode = 'sql'; // 'sql' or 'natural'
         this.mindsdbStatus = 'unknown';
         this.logger = typeof webportalLogger !== 'undefined' ? webportalLogger : null;
+        this.columnVisibility = {}; // Track column visibility
+        this.allColumns = []; // Store all available columns
         this.init();
     }
     
@@ -113,6 +115,35 @@ class QueryHandlerV3 {
             this.handleFormatQuery();
         });
         
+        // Columns button - use event delegation since button might be in hidden panel
+        document.addEventListener('click', (e) => {
+            if (e.target.closest('#columnsBtn')) {
+                e.stopPropagation();
+                e.preventDefault();
+                this.toggleColumnsPopup();
+            }
+        });
+        
+        // Close columns popup - use event delegation
+        document.addEventListener('click', (e) => {
+            if (e.target.closest('#closeColumnsPopup')) {
+                e.stopPropagation();
+                e.preventDefault();
+                this.hideColumnsPopup();
+            }
+        });
+        
+        // Close popup when clicking outside
+        document.addEventListener('click', (e) => {
+            const popup = document.getElementById('columnsPopup');
+            const btn = document.getElementById('columnsBtn');
+            if (popup && !popup.classList.contains('hidden')) {
+                if (!popup.contains(e.target) && !btn?.contains(e.target)) {
+                    this.hideColumnsPopup();
+                }
+            }
+        });
+        
         // Enter key to submit (Ctrl+Enter or Cmd+Enter)
         document.getElementById('unifiedQuery').addEventListener('keydown', (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -120,6 +151,23 @@ class QueryHandlerV3 {
                 this.handleSubmitQuery();
             }
         });
+    }
+    
+    toggleColumnsPopup() {
+        const popup = document.getElementById('columnsPopup');
+        if (popup) {
+            popup.classList.toggle('hidden');
+            if (!popup.classList.contains('hidden')) {
+                this.updateColumnsPopup();
+            }
+        }
+    }
+    
+    hideColumnsPopup() {
+        const popup = document.getElementById('columnsPopup');
+        if (popup) {
+            popup.classList.add('hidden');
+        }
     }
     
     setQueryMode(mode) {
@@ -185,7 +233,7 @@ class QueryHandlerV3 {
         }
             
             // Display results
-            this.displayResults(results);
+            this.displayResults(results, data.count || results.length);
             
             // Update Aladin viewer if results have coordinates
             this.updateAladinViewer(results);
@@ -317,43 +365,516 @@ class QueryHandlerV3 {
         return results;
     }
     
-    displayResults(results) {
+    displayResults(results, count) {
         const resultsPanel = document.getElementById('resultsPanel');
         const resultsContainer = document.getElementById('resultsContainer');
         
+        if (!resultsPanel || !resultsContainer) return;
+        
+        resultsPanel.classList.remove('hidden');
+        
         if (!results || results.length === 0) {
-            resultsContainer.innerHTML = '<p class="text-muted">No results found</p>';
-            resultsPanel.classList.remove('hidden');
+            resultsContainer.innerHTML = '<p style="padding: 2rem; text-align: center; color: #666;">No results found.</p>';
             return;
         }
         
-        // Convert results to table format
-        let html = '<table class="results-table"><thead><tr>';
+        // Initialize column visibility if not exists
+        if (!this.columnVisibility) {
+            this.columnVisibility = {};
+        }
         
-        // Get column names from first result
-        const columns = Object.keys(results[0]);
-        columns.forEach(col => {
-            html += `<th>${col}</th>`;
+        // Column ranking (lower number = higher priority, shown first)
+        const columnRanks = {
+            // Most important: coordinates (rank 1-4)
+            'ra': 1,
+            'dec': 2,
+            'ra_deg': 3,
+            'dec_deg': 4,
+            
+            // Observation info (rank 5-9)
+            'object': 5,
+            'date_o': 6,
+            'observer': 7,
+            'expo1': 8,
+            'observat': 9,
+            
+            // Technical/Instrument info (rank 10-16)
+            'tele_id': 10,
+            'filter': 11,
+            'platetyp': 12,
+            'country': 13,
+            'cd_pla': 14,
+            'sz_pla': 15,
+            'epoch': 16,
+            
+            // File/Data info (rank 17-21)
+            'size_bytes': 17,
+            'mtime_iso': 18,
+            'scan_date': 19,
+            'scan_time': 20,
+            'dir_type': 21,
+            
+            // FITS header technical (rank 22-28)
+            'bitpix': 22,
+            'naxis': 23,
+            'naxis1': 24,
+            'naxis2': 25,
+            'bscale': 26,
+            'bzero': 27,
+            'multiexp': 28,
+            
+            // Additional metadata (rank 29+)
+            'aperture': 29,
+            'band': 30,
+            'focalen': 31,
+            'sta_pla': 32,
+            'timesys': 33,
+            'date_b1': 34,
+            'date_e1': 35
+        };
+        
+        // Column display names (for custom labels)
+        const columnDisplayNames = {
+            'ra': 'RA',
+            'dec': 'DEC',
+            'ra_deg': 'ra_deg',
+            'dec_deg': 'dec_deg'
+        };
+        
+        // Format number to 3 decimal places
+        const formatNumber = (value) => {
+            if (value === null || value === undefined || value === '') {
+                return '';
+            }
+            const num = parseFloat(value);
+            if (isNaN(num)) {
+                return value; // Return as-is if not a number
+            }
+            return num.toFixed(3);
+        };
+        
+        // Get all keys and filter out hidden columns
+        const allKeys = results.length > 0 ? Object.keys(results[0]) : [];
+        const hiddenColumns = ['id', 'dec_str', 'ra_str', 'rel_path', 'hdr_json', 'sha256', 'ra_deg', 'dec_deg'];
+        const displayKeys = allKeys.filter(key => !hiddenColumns.includes(key.toLowerCase()));
+        
+        // Store all columns for column visibility management
+        this.allColumns = displayKeys;
+        
+        // Initialize column visibility (all visible by default if not set)
+        displayKeys.forEach(key => {
+            if (this.columnVisibility[key] === undefined) {
+                this.columnVisibility[key] = true;
+            }
+        });
+        
+        // Sort display keys by rank (unranked columns go to the end)
+        const sortedKeys = displayKeys.sort((a, b) => {
+            const rankA = columnRanks[a.toLowerCase()] || 999;
+            const rankB = columnRanks[b.toLowerCase()] || 999;
+            if (rankA !== rankB) {
+                return rankA - rankB;
+            }
+            // If same rank, sort alphabetically
+            return a.localeCompare(b);
+        });
+        
+        // Create results table with horizontal scroll wrapper
+        // Render all columns but use CSS to hide/show based on visibility
+        const resultCount = count !== undefined ? count : results.length;
+        let html = `<p style="margin-bottom: 1rem; color: #666; font-size: 0.9rem;"><strong>Found ${resultCount} result(s)</strong></p>`;
+        html += '<div class="results-table-wrapper">';
+        html += '<table class="results-table" id="resultsTable"><thead><tr>';
+        
+        // Header row with select-all checkbox (checked by default)
+        html += '<th class="row-select-header"><input type="checkbox" id="selectAllRows" title="Select all rows" checked></th>';
+        sortedKeys.forEach(key => {
+            const isVisible = this.columnVisibility[key] !== false;
+            const displayStyle = isVisible ? '' : 'display: none;';
+            const displayName = columnDisplayNames[key] || key;
+            html += `<th data-column="${key}" style="${displayStyle}">${displayName}</th>`;
         });
         html += '</tr></thead><tbody>';
         
-        // Add rows
-        results.forEach(row => {
-            html += '<tr>';
-            columns.forEach(col => {
-                const value = row[col];
-                html += `<td>${value !== null && value !== undefined ? value : ''}</td>`;
+        // Data rows (all columns, sorted by rank)
+        results.forEach((row, rowIndex) => {
+            // Get FITS file and coordinates for this row
+            const fitsFile = row.fits_file || row.rel_path || '';
+            const raValue = row.ra || row.ra_deg || '';
+            const decValue = row.dec || row.dec_deg || '';
+            const escapedFitsFile = fitsFile ? String(fitsFile).replace(/"/g, '&quot;').replace(/'/g, '&#39;') : '';
+            
+            // Make entire row clickable if it has a FITS file
+            const rowClass = fitsFile ? 'clickable-row' : '';
+            const rowStyle = fitsFile ? 'cursor: pointer;' : '';
+            const rowTitle = fitsFile ? 'Click anywhere on this row to view FITS image in Sky View' : '';
+            html += `<tr class="${rowClass}" style="${rowStyle}" data-fits-file="${escapedFitsFile}" data-ra="${raValue}" data-dec="${decValue}" title="${rowTitle}">`;
+            
+            // Row checkbox (checked by default)
+            html += `<td class="row-select-cell"><input type="checkbox" class="row-checkbox" data-row-index="${rowIndex}" checked></td>`;
+            sortedKeys.forEach(key => {
+                const value = row[key];
+                let displayValue = value !== null && value !== undefined ? value : '';
+                // Format numbers to 3 decimal places
+                if (displayValue !== '' && !isNaN(parseFloat(displayValue)) && isFinite(displayValue)) {
+                    displayValue = formatNumber(displayValue);
+                }
+                const isVisible = this.columnVisibility[key] !== false;
+                const displayStyle = isVisible ? '' : 'display: none;';
+                
+                // Make fits_file column visually distinct
+                if (key.toLowerCase() === 'fits_file' && displayValue) {
+                    const combinedStyle = displayStyle ? `${displayStyle} color: #4a90e2; text-decoration: underline; font-weight: 500;` : 'color: #4a90e2; text-decoration: underline; font-weight: 500;';
+                    html += `<td data-column="${key}" style="${combinedStyle}" class="fits-file-cell" data-fits-file="${escapedFitsFile}" data-ra="${raValue}" data-dec="${decValue}">${displayValue}</td>`;
+                } else {
+                    html += `<td data-column="${key}" style="${displayStyle}">${displayValue}</td>`;
+                }
             });
             html += '</tr>';
         });
         
         html += '</tbody></table>';
-        
+        html += '</div>';
         resultsContainer.innerHTML = html;
-        resultsPanel.classList.remove('hidden');
+        
+        // Attach select-all checkbox handler
+        const selectAllCheckbox = document.getElementById('selectAllRows');
+        if (selectAllCheckbox) {
+            // Set checked state based on current row checkboxes
+            const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+            const allChecked = rowCheckboxes.length > 0 && Array.from(rowCheckboxes).every(cb => cb.checked);
+            selectAllCheckbox.checked = allChecked;
+            
+            selectAllCheckbox.addEventListener('change', (e) => {
+                const isChecked = e.target.checked;
+                rowCheckboxes.forEach(cb => {
+                    cb.checked = isChecked;
+                });
+            });
+        }
+        
+        // Attach row click handlers - make entire rows clickable to load FITS images
+        // Use a single event listener on the results container for better performance
+        if (resultsContainer) {
+            const self = this;
+            
+            // Remove any existing click handler to avoid duplicates
+            if (this._resultsContainerClickHandler) {
+                resultsContainer.removeEventListener('click', this._resultsContainerClickHandler);
+            }
+            
+            // Create a named function for the click handler
+            this._resultsContainerClickHandler = function(e) {
+                // Don't trigger on checkbox clicks
+                if (e.target.type === 'checkbox' || e.target.closest('input[type="checkbox"]')) {
+                    return;
+                }
+                
+                // Find the clicked row (tr element)
+                const row = e.target.closest('tr.clickable-row');
+                
+                if (row) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    // Get FITS file and coordinates from row data attributes
+                    const fitsFile = row.getAttribute('data-fits-file');
+                    const raStr = row.getAttribute('data-ra') || '';
+                    const decStr = row.getAttribute('data-dec') || '';
+                    const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
+                    const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
+                    
+                    if (fitsFile && fitsFile !== '') {
+                        self.loadFITSImage(fitsFile, ra, dec);
+                    }
+                } else {
+                    // Also check for direct FITS file cell clicks (backup)
+                    const cell = e.target.closest('.fits-file-cell');
+                    if (cell) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        
+                        const fitsFile = cell.getAttribute('data-fits-file');
+                        const raStr = cell.getAttribute('data-ra') || '';
+                        const decStr = cell.getAttribute('data-dec') || '';
+                        const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
+                        const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
+                        
+                        if (fitsFile && fitsFile !== '') {
+                            self.loadFITSImage(fitsFile, ra, dec);
+                        }
+                    }
+                }
+            };
+            
+            // Attach click handler
+            resultsContainer.addEventListener('click', this._resultsContainerClickHandler);
+        }
+        
+        // Also attach directly to cells as backup
+        const fitsFileCells = document.querySelectorAll('.fits-file-cell');
+        if (fitsFileCells.length > 0) {
+            const self = this;
+            fitsFileCells.forEach((cell) => {
+                cell.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    const fitsFile = cell.getAttribute('data-fits-file');
+                    const raStr = cell.getAttribute('data-ra') || '';
+                    const decStr = cell.getAttribute('data-dec') || '';
+                    const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
+                    const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
+                    
+                    if (fitsFile && fitsFile !== '') {
+                        self.loadFITSImage(fitsFile, ra, dec);
+                    }
+                });
+            });
+        }
+        
+        // Update columns popup if it exists
+        this.updateColumnsPopup();
+        
+        // Attach export handlers
+        this.attachExportHandlers(results);
         
         // Scroll to results
-        resultsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        resultsPanel.scrollIntoView({ behavior: 'smooth' });
+    }
+    
+    async loadFITSImage(fitsFile, ra, dec) {
+        if (!this.aladinViewer) {
+            alert('Sky View is not available. Please refresh the page.');
+            return;
+        }
+        
+        try {
+            // Construct FITS file URL
+            const fitsUrl = `/api/fits/${this.currentDataset}/${encodeURIComponent(fitsFile)}`;
+            
+            // Load FITS image in Aladin viewer
+            await this.aladinViewer.loadFITS(fitsUrl, ra, dec, 0.1);
+        } catch (error) {
+            console.error('Error loading FITS image:', error);
+            alert('Failed to load FITS image: ' + error.message);
+        }
+    }
+    
+    updateColumnsPopup() {
+        const checkboxList = document.getElementById('columnsCheckboxList');
+        if (!checkboxList || this.allColumns.length === 0) return;
+        
+        // Column ranking for sorting (same as in displayResults)
+        const columnRanks = {
+            'ra': 1, 'dec': 2, 'ra_deg': 3, 'dec_deg': 4, 'object': 5, 'date_o': 6, 'observer': 7, 'expo1': 8, 'observat': 9,
+            'tele_id': 10, 'filter': 11, 'platetyp': 12, 'country': 13, 'cd_pla': 14, 'sz_pla': 15, 'epoch': 16,
+            'size_bytes': 17, 'mtime_iso': 18, 'scan_date': 19, 'scan_time': 20, 'dir_type': 21,
+            'bitpix': 22, 'naxis': 23, 'naxis1': 24, 'naxis2': 25, 'bscale': 26, 'bzero': 27, 'multiexp': 28,
+            'aperture': 29, 'band': 30, 'focalen': 31, 'sta_pla': 32, 'timesys': 33, 'date_b1': 34, 'date_e1': 35
+        };
+        
+        // Sort columns by rank
+        const sortedColumns = [...this.allColumns].sort((a, b) => {
+            const rankA = columnRanks[a.toLowerCase()] || 999;
+            const rankB = columnRanks[b.toLowerCase()] || 999;
+            if (rankA !== rankB) {
+                return rankA - rankB;
+            }
+            return a.localeCompare(b);
+        });
+        
+        let html = '';
+        sortedColumns.forEach(column => {
+            const isVisible = this.columnVisibility[column] !== false;
+            html += `
+                <div class="column-checkbox-item">
+                    <label>
+                        <input type="checkbox" data-column="${column}" ${isVisible ? 'checked' : ''} />
+                        <span>${column}</span>
+                    </label>
+                </div>
+            `;
+        });
+        
+        checkboxList.innerHTML = html;
+        
+        // Attach event listeners to checkboxes
+        checkboxList.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+            checkbox.addEventListener('change', (e) => {
+                const column = e.target.dataset.column;
+                this.columnVisibility[column] = e.target.checked;
+                this.updateTableVisibility();
+            });
+        });
+    }
+    
+    updateTableVisibility() {
+        const table = document.getElementById('resultsTable');
+        if (!table) return;
+        
+        // Update header visibility
+        const headers = table.querySelectorAll('thead th');
+        headers.forEach(th => {
+            const column = th.dataset.column;
+            if (column && this.columnVisibility[column] === false) {
+                th.style.display = 'none';
+            } else {
+                th.style.display = '';
+            }
+        });
+        
+        // Update cell visibility
+        const rows = table.querySelectorAll('tbody tr');
+        rows.forEach(row => {
+            const cells = row.querySelectorAll('td');
+            cells.forEach(td => {
+                const column = td.dataset.column;
+                if (column && this.columnVisibility[column] === false) {
+                    td.style.display = 'none';
+                } else {
+                    td.style.display = '';
+                }
+            });
+        });
+    }
+    
+    attachExportHandlers(results) {
+        const exportCSV = document.getElementById('exportCSV');
+        const exportVOTable = document.getElementById('exportVOTable');
+        const exportTOPCAT = document.getElementById('exportTOPCAT');
+        
+        if (exportCSV) {
+            exportCSV.addEventListener('click', () => {
+                this.exportResults(results, 'csv');
+            });
+        }
+        
+        if (exportVOTable) {
+            exportVOTable.addEventListener('click', () => {
+                this.exportResults(results, 'votable');
+            });
+        }
+        
+        if (exportTOPCAT) {
+            exportTOPCAT.addEventListener('click', () => {
+                this.exportResults(results, 'topcat');
+            });
+        }
+    }
+    
+    exportResults(results, format) {
+        // Get selected rows only
+        const selectedCheckboxes = document.querySelectorAll('.row-checkbox:checked');
+        const selectedIndices = Array.from(selectedCheckboxes).map(cb => parseInt(cb.dataset.rowIndex));
+        const selectedResults = selectedIndices.map(idx => results[idx]).filter(r => r !== undefined);
+        const dataToExport = selectedResults.length > 0 ? selectedResults : results;
+        
+        if (format === 'csv') {
+            this.exportToCSV(dataToExport);
+        } else if (format === 'votable') {
+            this.exportToVOTable(dataToExport);
+        } else if (format === 'topcat') {
+            this.exportToVOTable(dataToExport); // TOPCAT uses VOTable format
+        }
+    }
+    
+    exportToCSV(results) {
+        if (!results || results.length === 0) {
+            alert('No results to export');
+            return;
+        }
+        
+        const columns = Object.keys(results[0]);
+        const visibleColumns = columns.filter(col => this.columnVisibility[col] !== false);
+        
+        // CSV header
+        let csv = visibleColumns.join(',') + '\n';
+        
+        // CSV rows
+        results.forEach(row => {
+            const values = visibleColumns.map(col => {
+                const value = row[col];
+                // Escape quotes and wrap in quotes if contains comma or quote
+                if (value === null || value === undefined) return '';
+                const str = String(value);
+                if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+                    return '"' + str.replace(/"/g, '""') + '"';
+                }
+                return str;
+            });
+            csv += values.join(',') + '\n';
+        });
+        
+        // Download
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `query_results_${Date.now()}.csv`;
+        a.click();
+        window.URL.revokeObjectURL(url);
+    }
+    
+    exportToVOTable(results) {
+        if (!results || results.length === 0) {
+            alert('No results to export');
+            return;
+        }
+        
+        const columns = Object.keys(results[0]);
+        const visibleColumns = columns.filter(col => this.columnVisibility[col] !== false);
+        
+        // VOTable XML
+        let xml = '<?xml version="1.0"?>\n';
+        xml += '<VOTABLE version="1.4" xmlns="http://www.ivoa.net/xml/VOTable/v1.4">\n';
+        xml += '  <RESOURCE>\n';
+        xml += '    <TABLE>\n';
+        
+        // Field definitions
+        visibleColumns.forEach(col => {
+            const sampleValue = results[0][col];
+            let datatype = 'char';
+            let arraysize = '*';
+            
+            if (typeof sampleValue === 'number') {
+                if (Number.isInteger(sampleValue)) {
+                    datatype = 'int';
+                } else {
+                    datatype = 'double';
+                }
+                arraysize = undefined;
+            }
+            
+            xml += `      <FIELD name="${col}" datatype="${datatype}"${arraysize ? ` arraysize="${arraysize}"` : ''} />\n`;
+        });
+        
+        // Data rows
+        xml += '      <DATA>\n';
+        xml += '        <TABLEDATA>\n';
+        results.forEach(row => {
+            xml += '          <TR>\n';
+            visibleColumns.forEach(col => {
+                const value = row[col];
+                const escapedValue = value !== null && value !== undefined ? String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : '';
+                xml += `            <TD>${escapedValue}</TD>\n`;
+            });
+            xml += '          </TR>\n';
+        });
+        xml += '        </TABLEDATA>\n';
+        xml += '      </DATA>\n';
+        xml += '    </TABLE>\n';
+        xml += '  </RESOURCE>\n';
+        xml += '</VOTABLE>\n';
+        
+        // Download
+        const blob = new Blob([xml], { type: 'application/xml' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `query_results_${Date.now()}.xml`;
+        a.click();
+        window.URL.revokeObjectURL(url);
     }
     
     updateAladinViewer(results) {
