@@ -397,6 +397,7 @@ class QueryHandlerV3 {
         }
         
         // Column ranking (lower number = higher priority, shown first)
+        // MUST MATCH query-handler.js EXACTLY
         const columnRanks = {
             // Most important: coordinates (rank 1-4)
             'ra': 1,
@@ -443,10 +444,14 @@ class QueryHandlerV3 {
             'sta_pla': 32,
             'timesys': 33,
             'date_b1': 34,
-            'date_e1': 35
+            'date_e1': 35,
+            
+            // FITS file column (should appear early, rank it appropriately)
+            'fits_file': 21.5  // Between dir_type (21) and bitpix (22)
         };
         
         // Column display names (for custom labels)
+        // MUST MATCH query-handler.js EXACTLY
         const columnDisplayNames = {
             'ra': 'RA',
             'dec': 'DEC',
