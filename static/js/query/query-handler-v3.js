@@ -669,6 +669,128 @@ class QueryHandlerV3 {
         resultsPanel.scrollIntoView({ behavior: 'smooth' });
     }
     
+    applyFilters() {
+        if (!this.originalResults || this.originalResults.length === 0) {
+            return;
+        }
+        
+        // Filter results based on current filter values
+        let filteredResults = this.originalResults.filter(row => {
+            // Check each column filter
+            for (const [column, filterValue] of Object.entries(this.currentFilters)) {
+                if (!filterValue) continue; // Skip empty filters
+                
+                const cellValue = row[column];
+                if (cellValue === null || cellValue === undefined) {
+                    // If filter is set and cell is empty, exclude this row
+                    return false;
+                }
+                
+                // Convert to string and check if it contains the filter value (case-insensitive)
+                const cellStr = String(cellValue).toLowerCase();
+                if (!cellStr.includes(filterValue)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+        
+        // Update the table body with filtered results
+        const tbody = document.querySelector('#resultsTable tbody');
+        if (!tbody) return;
+        
+        // Clear existing rows
+        tbody.innerHTML = '';
+        
+        // Re-render filtered rows
+        const sortedKeys = this.allColumns ? this.allColumns.sort((a, b) => {
+            const columnRanks = {
+                'ra': 1, 'dec': 2, 'ra_deg': 3, 'dec_deg': 4, 'object': 5, 'date_o': 6, 'observer': 7, 'expo1': 8, 'observat': 9,
+                'tele_id': 10, 'filter': 11, 'platetyp': 12, 'country': 13, 'cd_pla': 14, 'sz_pla': 15, 'epoch': 16,
+                'size_bytes': 17, 'mtime_iso': 18, 'scan_date': 19, 'scan_time': 20, 'dir_type': 21,
+                'bitpix': 22, 'naxis': 23, 'naxis1': 24, 'naxis2': 25, 'bscale': 26, 'bzero': 27, 'multiexp': 28,
+                'aperture': 29, 'band': 30, 'focalen': 31, 'sta_pla': 32, 'timesys': 33, 'date_b1': 34, 'date_e1': 35
+            };
+            const rankA = columnRanks[a.toLowerCase()] || 999;
+            const rankB = columnRanks[b.toLowerCase()] || 999;
+            if (rankA !== rankB) {
+                return rankA - rankB;
+            }
+            return a.localeCompare(b);
+        }) : [];
+        
+        const formatNumber = (value) => {
+            if (value === null || value === undefined || value === '') {
+                return '';
+            }
+            const num = parseFloat(value);
+            if (isNaN(num)) {
+                return value;
+            }
+            return num.toFixed(3);
+        };
+        
+        filteredResults.forEach((row, rowIndex) => {
+            const fitsFile = row.fits_file || row.rel_path || '';
+            const raValue = row.ra || row.ra_deg || '';
+            const decValue = row.dec || row.dec_deg || '';
+            const escapedFitsFile = fitsFile ? String(fitsFile).replace(/"/g, '&quot;').replace(/'/g, '&#39;') : '';
+            
+            const rowClass = fitsFile ? 'clickable-row' : '';
+            const rowStyle = fitsFile ? 'cursor: pointer;' : '';
+            const rowTitle = fitsFile ? 'Click anywhere on this row to view FITS image in Sky View' : '';
+            let rowHtml = `<tr class="${rowClass}" style="${rowStyle}" data-fits-file="${escapedFitsFile}" data-ra="${raValue}" data-dec="${decValue}" title="${rowTitle}">`;
+            
+            rowHtml += `<td class="row-select-cell"><input type="checkbox" class="row-checkbox" data-row-index="${rowIndex}" checked></td>`;
+            
+            sortedKeys.forEach(key => {
+                const value = row[key];
+                let displayValue = value !== null && value !== undefined ? value : '';
+                if (displayValue !== '' && !isNaN(parseFloat(displayValue)) && isFinite(displayValue)) {
+                    displayValue = formatNumber(displayValue);
+                }
+                const isVisible = this.columnVisibility[key] !== false;
+                const displayStyle = isVisible ? '' : 'display: none;';
+                rowHtml += `<td data-column="${key}" style="${displayStyle}">${displayValue}</td>`;
+            });
+            
+            rowHtml += '</tr>';
+            tbody.insertAdjacentHTML('beforeend', rowHtml);
+        });
+        
+        // Update result count
+        const resultCountElement = document.querySelector('#resultsContainer p strong');
+        if (resultCountElement) {
+            const totalCount = this.originalResults.length;
+            const filteredCount = filteredResults.length;
+            if (filteredCount < totalCount) {
+                resultCountElement.textContent = `Found ${filteredCount} of ${totalCount} result(s)`;
+            } else {
+                resultCountElement.textContent = `Found ${totalCount} result(s)`;
+            }
+        }
+        
+        // Re-attach row click handlers
+        this.attachRowClickHandlers();
+        
+        // Update select-all checkbox
+        const selectAllCheckbox = document.getElementById('selectAllRows');
+        if (selectAllCheckbox) {
+            const rowCheckboxes = document.querySelectorAll('.row-checkbox');
+            const allChecked = rowCheckboxes.length > 0 && Array.from(rowCheckboxes).every(cb => cb.checked);
+            selectAllCheckbox.checked = allChecked;
+            
+            // Re-attach select-all handler
+            selectAllCheckbox.onchange = null; // Remove old handler
+            selectAllCheckbox.addEventListener('change', (e) => {
+                const isChecked = e.target.checked;
+                rowCheckboxes.forEach(cb => {
+                    cb.checked = isChecked;
+                });
+            });
+        }
+    }
+    
     async loadFITSImage(fitsFile, ra, dec) {
         if (!this.aladinViewer) {
             alert('Sky View is not available. Please refresh the page.');
