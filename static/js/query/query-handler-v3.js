@@ -459,11 +459,24 @@ class QueryHandlerV3 {
         
         // Debug: Log first result structure
         if (results.length > 0) {
-            console.log('First result keys:', Object.keys(results[0]));
-            console.log('First result sample:', Object.keys(results[0]).slice(0, 10).reduce((obj, key) => {
-                obj[key] = results[0][key];
-                return obj;
-            }, {}));
+            const firstResult = results[0];
+            const firstKeys = Object.keys(firstResult);
+            console.log('DEBUG displayResults - First result keys:', firstKeys.length, firstKeys.slice(0, 15));
+            console.log('DEBUG displayResults - Has ra:', 'ra' in firstResult, 'Has dec:', 'dec' in firstResult);
+            console.log('DEBUG displayResults - Has ra_deg:', 'ra_deg' in firstResult, 'Has dec_deg:', 'dec_deg' in firstResult);
+            
+            // If mapping didn't happen, do it now as a fallback
+            if (!('ra' in firstResult) && 'ra_deg' in firstResult) {
+                console.warn('WARNING: Mapping not applied, applying now in displayResults');
+                results = results.map(row => {
+                    const mapped = {...row};
+                    if ('ra_deg' in mapped && !('ra' in mapped)) mapped['ra'] = mapped['ra_deg'];
+                    if ('dec_deg' in mapped && !('dec' in mapped)) mapped['dec'] = mapped['dec_deg'];
+                    if ('rel_path' in mapped && !('fits_file' in mapped)) mapped['fits_file'] = mapped['rel_path'];
+                    return mapped;
+                });
+                console.log('DEBUG displayResults - After mapping, first result keys:', Object.keys(results[0]).slice(0, 15));
+            }
         }
         
         // Initialize column visibility if not exists
