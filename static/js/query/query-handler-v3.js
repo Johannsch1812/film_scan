@@ -861,7 +861,7 @@ class QueryHandlerV3 {
         const table = document.getElementById('resultsTable');
         if (!table) return;
         
-        // Update header visibility
+        // Update header visibility (both header row and filter row)
         const headers = table.querySelectorAll('thead th');
         headers.forEach(th => {
             const column = th.dataset.column;
@@ -869,6 +869,17 @@ class QueryHandlerV3 {
                 th.style.display = 'none';
             } else {
                 th.style.display = '';
+            }
+        });
+        
+        // Update filter input visibility
+        const filterInputs = table.querySelectorAll('.column-filter');
+        filterInputs.forEach(input => {
+            const column = input.getAttribute('data-column');
+            if (column && this.columnVisibility[column] === false) {
+                input.closest('th').style.display = 'none';
+            } else {
+                input.closest('th').style.display = '';
             }
         });
         
