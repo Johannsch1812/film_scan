@@ -2,7 +2,7 @@
 
 .query-layout {
     display: grid;
-    grid-template-columns: 600px 1fr;
+    grid-template-columns: 550px 1fr;
     gap: 1.5rem;
     margin-bottom: 1.5rem;
 }
@@ -295,7 +295,7 @@
 
 .aladin-container {
     flex: 1;
-    min-height: 500px;
+    min-height: 600px;
     width: 100%;
 }
 
