@@ -444,10 +444,7 @@ class QueryHandlerV3 {
             'sta_pla': 32,
             'timesys': 33,
             'date_b1': 34,
-            'date_e1': 35,
-            
-            // FITS file column (should appear early, rank it appropriately)
-            'fits_file': 21.5  // Between dir_type (21) and bitpix (22)
+            'date_e1': 35
         };
         
         // Column display names (for custom labels)
