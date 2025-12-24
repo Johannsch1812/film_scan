@@ -693,7 +693,32 @@ class QueryHandlerV3 {
         
         html += '</tbody></table>';
         html += '</div>';
+        
+        // Debug: Log HTML snippet to verify columns are being generated
+        const headerMatch = html.match(/<thead>([\s\S]*?)<\/thead>/);
+        if (headerMatch) {
+            const headerHtml = headerMatch[1];
+            const thCount = (headerHtml.match(/<th/g) || []).length;
+            console.log('DEBUG displayResults - Header TH count:', thCount, 'Expected:', sortedKeys.length + 1);
+            if (thCount !== sortedKeys.length + 1) {
+                console.error('ERROR: Header TH count mismatch!', thCount, 'vs', sortedKeys.length + 1);
+            }
+        }
+        
         resultsContainer.innerHTML = html;
+        
+        // Debug: Verify table was created correctly
+        const table = document.getElementById('resultsTable');
+        if (table) {
+            const headerCells = table.querySelectorAll('thead tr:first-child th');
+            const dataCells = table.querySelectorAll('tbody tr:first-child td');
+            console.log('DEBUG displayResults - After render: Header cells:', headerCells.length, 'Data cells:', dataCells.length);
+            if (headerCells.length > 1) {
+                console.log('DEBUG displayResults - First few header cells:', Array.from(headerCells).slice(1, 6).map(th => th.textContent));
+            }
+        } else {
+            console.error('ERROR: Table not found after innerHTML assignment!');
+        }
         
         // Attach filter input handlers
         const filterInputs = document.querySelectorAll('.column-filter');
