@@ -302,6 +302,13 @@ def _parse_natural_language_query(query: str, limit: int = 1000) -> str:
     # Examples: "find images of Centauro A", "show images of M31"
     object_pattern = r'(?:find|show|get|search for|look for)\s+(?:images?|observations?|data)\s+(?:of|for)\s+(.+?)(?:\s+from|\s+to|\s+near|\s+between|$)'
     match = re.search(object_pattern, query_lower)
+    
+    # Pattern 1b: Simple "images of [object name]" (without verb)
+    # Examples: "images of Centauro A", "images of M31"
+    if not match:
+        simple_pattern = r'(?:images?|observations?|data)\s+(?:of|for)\s+(.+?)(?:\s+from|\s+to|\s+near|\s+between|$)'
+        match = re.search(simple_pattern, query_lower)
+    
     if match:
         object_name = match.group(1).strip()
         # Remove trailing words that might be part of date/year filters
