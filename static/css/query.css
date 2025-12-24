@@ -186,9 +186,13 @@
 }
 
 .filter-row {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
+    /* Keep as table row for proper table layout */
+    display: table-row;
+}
+
+.filter-row th {
+    padding: 4px;
+    vertical-align: middle;
 }
 
 .filter-row > label {
