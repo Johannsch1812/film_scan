@@ -523,7 +523,7 @@ class QueryHandlerV3 {
         
         // Debug: Check if we have keys
         if (displayKeys.length === 0) {
-            console.warn('No display keys found. All keys:', allKeys);
+            console.warn('No display keys found. All keys:', allKeys, 'Hidden:', hiddenColumns);
         }
         
         // Store all columns for column visibility management
@@ -533,10 +533,9 @@ class QueryHandlerV3 {
         if (!this.columnVisibility) {
             this.columnVisibility = {};
         }
+        // Force all columns to be visible
         displayKeys.forEach(key => {
-            if (this.columnVisibility[key] === undefined) {
-                this.columnVisibility[key] = true;
-            }
+            this.columnVisibility[key] = true;
         });
         
         // Sort display keys by rank (unranked columns go to the end)
@@ -553,6 +552,9 @@ class QueryHandlerV3 {
         
         // Debug: Log sorted keys
         console.log('Display keys:', displayKeys.length, 'Sorted keys:', sortedKeys.length, sortedKeys.slice(0, 10));
+        if (sortedKeys.length === 0) {
+            console.error('ERROR: sortedKeys is empty! displayKeys:', displayKeys);
+        }
         
         // Store original results for filtering
         this.originalResults = results;
@@ -568,24 +570,33 @@ class QueryHandlerV3 {
         // Header row with select-all checkbox (checked by default)
         html += '<tr>';
         html += '<th class="row-select-header"><input type="checkbox" id="selectAllRows" title="Select all rows" checked></th>';
-        sortedKeys.forEach(key => {
-            const isVisible = this.columnVisibility[key] !== false;
-            const displayStyle = isVisible ? '' : 'display: none;';
-            const displayName = columnDisplayNames[key] || key;
-            html += `<th data-column="${key}" style="${displayStyle}">${displayName}</th>`;
-        });
+        if (sortedKeys.length === 0) {
+            console.error('WARNING: sortedKeys is empty when building header!');
+            html += '<th colspan="100">No columns to display</th>';
+        } else {
+            sortedKeys.forEach(key => {
+                const isVisible = this.columnVisibility[key] !== false;
+                const displayStyle = isVisible ? '' : 'display: none;';
+                const displayName = columnDisplayNames[key] || key;
+                html += `<th data-column="${key}" style="${displayStyle}">${displayName}</th>`;
+            });
+        }
         html += '</tr>';
         
         // Filter row with input boxes under each column
         html += '<tr class="filter-row">';
         html += '<th class="row-select-header"></th>'; // Empty cell for checkbox column
-        sortedKeys.forEach(key => {
-            const isVisible = this.columnVisibility[key] !== false;
-            const displayStyle = isVisible ? '' : 'display: none;';
-            html += `<th data-column="${key}" style="${displayStyle}">`;
-            html += `<input type="text" class="column-filter" data-column="${key}" placeholder="Filter..." style="width: 100%; padding: 4px; font-size: 0.85em; border: 1px solid #ddd; border-radius: 3px;">`;
-            html += `</th>`;
-        });
+        if (sortedKeys.length === 0) {
+            html += '<th></th>';
+        } else {
+            sortedKeys.forEach(key => {
+                const isVisible = this.columnVisibility[key] !== false;
+                const displayStyle = isVisible ? '' : 'display: none;';
+                html += `<th data-column="${key}" style="${displayStyle}">`;
+                html += `<input type="text" class="column-filter" data-column="${key}" placeholder="Filter..." style="width: 100%; padding: 4px; font-size: 0.85em; border: 1px solid #ddd; border-radius: 3px;">`;
+                html += `</th>`;
+            });
+        }
         html += '</tr>';
         html += '</thead><tbody>';
         
@@ -605,24 +616,29 @@ class QueryHandlerV3 {
             
             // Row checkbox (checked by default)
             html += `<td class="row-select-cell"><input type="checkbox" class="row-checkbox" data-row-index="${rowIndex}" checked></td>`;
-            sortedKeys.forEach(key => {
-                const value = row[key];
-                let displayValue = value !== null && value !== undefined ? value : '';
-                // Format numbers to 3 decimal places
-                if (displayValue !== '' && !isNaN(parseFloat(displayValue)) && isFinite(displayValue)) {
-                    displayValue = formatNumber(displayValue);
-                }
-                const isVisible = this.columnVisibility[key] !== false;
-                const displayStyle = isVisible ? '' : 'display: none;';
-                
-                // Make fits_file column visually distinct
-                if (key.toLowerCase() === 'fits_file' && displayValue) {
-                    const combinedStyle = displayStyle ? `${displayStyle} color: #4a90e2; text-decoration: underline; font-weight: 500;` : 'color: #4a90e2; text-decoration: underline; font-weight: 500;';
-                    html += `<td data-column="${key}" style="${combinedStyle}" class="fits-file-cell" data-fits-file="${escapedFitsFile}" data-ra="${raValue}" data-dec="${decValue}">${displayValue}</td>`;
-                } else {
-                    html += `<td data-column="${key}" style="${displayStyle}">${displayValue}</td>`;
-                }
-            });
+            if (sortedKeys.length === 0) {
+                console.error('WARNING: sortedKeys is empty when building row!');
+                html += '<td colspan="100">No columns to display</td>';
+            } else {
+                sortedKeys.forEach(key => {
+                    const value = row[key];
+                    let displayValue = value !== null && value !== undefined ? value : '';
+                    // Format numbers to 3 decimal places
+                    if (displayValue !== '' && !isNaN(parseFloat(displayValue)) && isFinite(displayValue)) {
+                        displayValue = formatNumber(displayValue);
+                    }
+                    const isVisible = this.columnVisibility[key] !== false;
+                    const displayStyle = isVisible ? '' : 'display: none;';
+                    
+                    // Make fits_file column visually distinct
+                    if (key.toLowerCase() === 'fits_file' && displayValue) {
+                        const combinedStyle = displayStyle ? `${displayStyle} color: #4a90e2; text-decoration: underline; font-weight: 500;` : 'color: #4a90e2; text-decoration: underline; font-weight: 500;';
+                        html += `<td data-column="${key}" style="${combinedStyle}" class="fits-file-cell" data-fits-file="${escapedFitsFile}" data-ra="${raValue}" data-dec="${decValue}">${displayValue}</td>`;
+                    } else {
+                        html += `<td data-column="${key}" style="${displayStyle}">${displayValue}</td>`;
+                    }
+                });
+            }
             html += '</tr>';
         });
         
