@@ -518,7 +518,7 @@ class QueryHandlerV3 {
         
         // Get all keys and filter out hidden columns
         const allKeys = results.length > 0 ? Object.keys(results[0]) : [];
-        const hiddenColumns = ['id', 'dec_str', 'ra_str', 'rel_path', 'hdr_json', 'sha256', 'ra_deg', 'dec_deg'];
+        const hiddenColumns = ['id', 'dec_str', 'ra_str', 'rel_path', 'hdr_json', 'sha256', 'ra_deg', 'dec_deg', 'fits_file'];
         const displayKeys = allKeys.filter(key => !hiddenColumns.includes(key.toLowerCase()));
         
         // Store all columns for column visibility management
@@ -542,14 +542,19 @@ class QueryHandlerV3 {
             return a.localeCompare(b);
         });
         
+        // Store original results for filtering
+        this.originalResults = results;
+        this.currentFilters = {};
+        
         // Create results table with horizontal scroll wrapper
         // Render all columns but use CSS to hide/show based on visibility
         const resultCount = count !== undefined ? count : results.length;
         let html = `<p style="margin-bottom: 1rem; color: #666; font-size: 0.9rem;"><strong>Found ${resultCount} result(s)</strong></p>`;
         html += '<div class="results-table-wrapper">';
-        html += '<table class="results-table" id="resultsTable"><thead><tr>';
+        html += '<table class="results-table" id="resultsTable"><thead>';
         
         // Header row with select-all checkbox (checked by default)
+        html += '<tr>';
         html += '<th class="row-select-header"><input type="checkbox" id="selectAllRows" title="Select all rows" checked></th>';
         sortedKeys.forEach(key => {
             const isVisible = this.columnVisibility[key] !== false;
@@ -557,7 +562,20 @@ class QueryHandlerV3 {
             const displayName = columnDisplayNames[key] || key;
             html += `<th data-column="${key}" style="${displayStyle}">${displayName}</th>`;
         });
-        html += '</tr></thead><tbody>';
+        html += '</tr>';
+        
+        // Filter row with input boxes under each column
+        html += '<tr class="filter-row">';
+        html += '<th class="row-select-header"></th>'; // Empty cell for checkbox column
+        sortedKeys.forEach(key => {
+            const isVisible = this.columnVisibility[key] !== false;
+            const displayStyle = isVisible ? '' : 'display: none;';
+            html += `<th data-column="${key}" style="${displayStyle}">`;
+            html += `<input type="text" class="column-filter" data-column="${key}" placeholder="Filter..." style="width: 100%; padding: 4px; font-size: 0.85em; border: 1px solid #ddd; border-radius: 3px;">`;
+            html += `</th>`;
+        });
+        html += '</tr>';
+        html += '</thead><tbody>';
         
         // Data rows (all columns, sorted by rank)
         results.forEach((row, rowIndex) => {
@@ -600,6 +618,28 @@ class QueryHandlerV3 {
         html += '</div>';
         resultsContainer.innerHTML = html;
         
+        // Attach filter input handlers
+        const filterInputs = document.querySelectorAll('.column-filter');
+        filterInputs.forEach(input => {
+            input.addEventListener('input', (e) => {
+                const column = e.target.getAttribute('data-column');
+                const filterValue = e.target.value.trim().toLowerCase();
+                this.currentFilters[column] = filterValue;
+                this.applyFilters();
+            });
+            
+            // Also filter on Enter key
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const column = e.target.getAttribute('data-column');
+                    const filterValue = e.target.value.trim().toLowerCase();
+                    this.currentFilters[column] = filterValue;
+                    this.applyFilters();
+                }
+            });
+        });
+        
         // Attach select-all checkbox handler
         const selectAllCheckbox = document.getElementById('selectAllRows');
         if (selectAllCheckbox) {
@@ -616,85 +656,8 @@ class QueryHandlerV3 {
             });
         }
         
-        // Attach row click handlers - make entire rows clickable to load FITS images
-        // Use a single event listener on the results container for better performance
-        if (resultsContainer) {
-            const self = this;
-            
-            // Remove any existing click handler to avoid duplicates
-            if (this._resultsContainerClickHandler) {
-                resultsContainer.removeEventListener('click', this._resultsContainerClickHandler);
-            }
-            
-            // Create a named function for the click handler
-            this._resultsContainerClickHandler = function(e) {
-                // Don't trigger on checkbox clicks
-                if (e.target.type === 'checkbox' || e.target.closest('input[type="checkbox"]')) {
-                    return;
-                }
-                
-                // Find the clicked row (tr element)
-                const row = e.target.closest('tr.clickable-row');
-                
-                if (row) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    
-                    // Get FITS file and coordinates from row data attributes
-                    const fitsFile = row.getAttribute('data-fits-file');
-                    const raStr = row.getAttribute('data-ra') || '';
-                    const decStr = row.getAttribute('data-dec') || '';
-                    const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
-                    const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
-                    
-                    if (fitsFile && fitsFile !== '') {
-                        self.loadFITSImage(fitsFile, ra, dec);
-                    }
-                } else {
-                    // Also check for direct FITS file cell clicks (backup)
-                    const cell = e.target.closest('.fits-file-cell');
-                    if (cell) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        
-                        const fitsFile = cell.getAttribute('data-fits-file');
-                        const raStr = cell.getAttribute('data-ra') || '';
-                        const decStr = cell.getAttribute('data-dec') || '';
-                        const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
-                        const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
-                        
-                        if (fitsFile && fitsFile !== '') {
-                            self.loadFITSImage(fitsFile, ra, dec);
-                        }
-                    }
-                }
-            };
-            
-            // Attach click handler
-            resultsContainer.addEventListener('click', this._resultsContainerClickHandler);
-        }
-        
-        // Also attach directly to cells as backup
-        const fitsFileCells = document.querySelectorAll('.fits-file-cell');
-        if (fitsFileCells.length > 0) {
-            const self = this;
-            fitsFileCells.forEach((cell) => {
-                cell.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    
-                    const fitsFile = cell.getAttribute('data-fits-file');
-                    const raStr = cell.getAttribute('data-ra') || '';
-                    const decStr = cell.getAttribute('data-dec') || '';
-                    const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
-                    const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
-                    
-                    if (fitsFile && fitsFile !== '') {
-                        self.loadFITSImage(fitsFile, ra, dec);
-                    }
-                });
-            });
-        }
+        // Attach row click handlers
+        this.attachRowClickHandlers();
         
         // Update columns popup if it exists
         this.updateColumnsPopup();
