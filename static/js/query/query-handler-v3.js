@@ -32,6 +32,9 @@ class QueryHandlerV3 {
         // Set up example query clicks
         this.setupExampleQueries();
         
+        // Set default query mode to natural language
+        this.setQueryMode('natural');
+        
         if (this.logger) {
             this.logger.info('QUERY_HANDLER_V3', 'QueryHandler v3 initialized');
         }
