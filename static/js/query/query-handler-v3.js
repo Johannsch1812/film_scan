@@ -534,12 +534,21 @@ class QueryHandlerV3 {
         
         // Get all keys and filter out hidden columns
         const allKeys = results.length > 0 ? Object.keys(results[0]) : [];
+        console.log('DEBUG displayResults - allKeys:', allKeys.length, allKeys.slice(0, 10));
+        
         const hiddenColumns = ['id', 'dec_str', 'ra_str', 'rel_path', 'hdr_json', 'sha256', 'ra_deg', 'dec_deg', 'fits_file'];
         const displayKeys = allKeys.filter(key => !hiddenColumns.includes(key.toLowerCase()));
         
         // Debug: Check if we have keys
+        console.log('DEBUG displayResults - displayKeys:', displayKeys.length, displayKeys.slice(0, 10));
         if (displayKeys.length === 0) {
-            console.warn('No display keys found. All keys:', allKeys, 'Hidden:', hiddenColumns);
+            console.error('ERROR: No display keys found! All keys:', allKeys, 'Hidden:', hiddenColumns);
+            resultsContainer.innerHTML = `<p style="padding: 2rem; text-align: center; color: #d32f2f;">
+                <strong>Error:</strong> No columns to display.<br>
+                All keys: ${allKeys.join(', ')}<br>
+                Check browser console for details.
+            </p>`;
+            return;
         }
         
         // Store all columns for column visibility management
