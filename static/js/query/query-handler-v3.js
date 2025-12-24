@@ -228,14 +228,25 @@ class QueryHandlerV3 {
             if (this.queryMode === 'sql') {
                 // SQL query via MindDB
                 const result = await this.executeSQLQuery(query);
-                results = result.results || result;
-                resultCount = result.count || results.length;
+                // Check if result has a 'results' property (object) or is already an array
+                results = (result && typeof result === 'object' && 'results' in result) ? result.results : result;
+                resultCount = (result && typeof result === 'object' && 'count' in result) ? result.count : (Array.isArray(results) ? results.length : 0);
             } else {
                 // Natural language query via MindDB
                 const result = await this.executeNaturalLanguageQuery(query);
-                results = result.results || result;
-                resultCount = result.count || results.length;
+                // Check if result has a 'results' property (object) or is already an array
+                results = (result && typeof result === 'object' && 'results' in result) ? result.results : result;
+                resultCount = (result && typeof result === 'object' && 'count' in result) ? result.count : (Array.isArray(results) ? results.length : 0);
             }
+            
+            // Ensure results is an array
+            if (!Array.isArray(results)) {
+                console.error('Results is not an array after extraction:', typeof results, results);
+                throw new Error('Invalid results format: expected array');
+            }
+            
+            console.log('DEBUG handleSubmitQuery - results count:', results.length, 'resultCount:', resultCount);
+            console.log('DEBUG handleSubmitQuery - first result keys:', results.length > 0 ? Object.keys(results[0]).slice(0, 10) : 'no results');
             
             // Display results
             this.displayResults(results, resultCount);
