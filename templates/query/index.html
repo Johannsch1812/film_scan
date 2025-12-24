@@ -119,17 +119,17 @@
                                 <span>Dataset Handler</span>
                             </label>
                             <label class="radio-label">
-                                <input type="radio" name="queryService" value="adsq" />
-                                <span>ADSQ Service</span>
+                                <input type="radio" name="queryService" value="tap" />
+                                <span>TAP Service</span>
                             </label>
                         </div>
                     </div>
                     
-                    <!-- ADSQ Query Input (hidden by default) -->
+                    <!-- TAP Query Input (hidden by default) -->
                     <div id="sqlQueryGroup" class="form-group hidden">
                         <label for="sqlQuery">ADQL Query</label>
                         <textarea id="sqlQuery" class="form-control" rows="5" placeholder="SELECT * FROM images LIMIT 10"></textarea>
-                        <small class="form-text">Enter ADQL query for ADSQ service</small>
+                        <small class="form-text">Enter ADQL query for TAP service</small>
                     </div>
                     
                     <!-- Action Buttons -->
@@ -182,7 +182,7 @@
     <script src="{{ url_for('static', filename='js/utils/logger.js') }}"></script>
     <script src="{{ url_for('static', filename='js/utils/aladin-viewer.js') }}"></script>
     <script src="{{ url_for('static', filename='js/utils/name-resolver.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/utils/adsq-client.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/utils/tap-client.js') }}"></script>
     <script src="{{ url_for('static', filename='js/query/query-handler.js') }}"></script>
 </body>
 </html>

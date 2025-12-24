@@ -5,7 +5,7 @@ class QueryHandler {
     constructor() {
         this.aladinViewer = null;
         this.nameResolver = new NameResolver();
-        this.adsqClient = new ADSQClient();
+        this.tapClient = new TAPClient();
         this.currentDataset = null;
         this.columnVisibility = {}; // Store column visibility state
         this.allColumns = []; // Store all available columns
@@ -480,7 +480,7 @@ class QueryHandler {
             ? document.querySelector('.form-group label').closest('.form-group')
             : document.querySelectorAll('.form-group')[1];
         
-        if (service === 'adsq') {
+        if (service === 'tap') {
             if (sqlQueryGroup) sqlQueryGroup.classList.remove('hidden');
             if (positionGroup) positionGroup.style.display = 'none';
         } else {
@@ -496,8 +496,8 @@ class QueryHandler {
             this.logger.interaction('CLICK', 'submitQuery', { queryService: queryService });
         }
         
-        if (queryService === 'adsq') {
-            await this.handleADSQQuery();
+        if (queryService === 'tap') {
+            await this.handleTAPQuery();
         } else {
             await this.handleDatasetQuery();
         }
@@ -556,45 +556,49 @@ class QueryHandler {
         }
     }
     
-    async handleADSQQuery() {
+    async handleTAPQuery() {
         const adqlQuery = document.getElementById('sqlQuery').value.trim();
         
         if (!adqlQuery) {
             if (this.logger) {
-                this.logger.warn('ADSQ_QUERY', 'Empty ADQL query provided');
+                this.logger.warn('TAP_QUERY', 'Empty ADQL query provided');
             }
             alert('Please enter an ADQL query');
             return;
         }
         
         if (this.logger) {
-            this.logger.query('ADSQ_QUERY', { adqlQuery: adqlQuery });
+            this.logger.query('TAP_QUERY', { adqlQuery: adqlQuery });
         }
         
         const startTime = Date.now();
         
         try {
-            const result = await this.adsqClient.query(adqlQuery, 'json');
+            const result = await this.tapClient.query(adqlQuery, 'json');
             const duration = Date.now() - startTime;
             
-            // ADSQ returns data in different formats
+            // TAP returns data in different formats
             let results = [];
             let count = 0;
             
-            if (result.results) {
-                results = result.results;
-                count = result.count || results.length;
+            if (result.data) {
+                // TAP JSON format with data array
+                results = result.data;
+                count = result.data.length;
             } else if (Array.isArray(result)) {
                 results = result;
                 count = result.length;
+            } else if (result.results) {
+                results = result.results;
+                count = result.count || results.length;
             } else {
                 results = [result];
                 count = 1;
             }
             
             if (this.logger) {
-                this.logger.query('ADSQ_QUERY', { adqlQuery: adqlQuery }, results);
-                this.logger.info('ADSQ_QUERY', `ADSQ query completed`, {
+                this.logger.query('TAP_QUERY', { adqlQuery: adqlQuery }, results);
+                this.logger.info('TAP_QUERY', `TAP query completed`, {
                     resultCount: count,
                     duration: duration
                 });
@@ -605,11 +609,11 @@ class QueryHandler {
         } catch (error) {
             const duration = Date.now() - startTime;
             if (this.logger) {
-                this.logger.query('ADSQ_QUERY', { adqlQuery: adqlQuery }, null, error);
-                this.logger.error('ADSQ_QUERY', `ADSQ query error after ${duration}ms`, null, error);
+                this.logger.query('TAP_QUERY', { adqlQuery: adqlQuery }, null, error);
+                this.logger.error('TAP_QUERY', `TAP query error after ${duration}ms`, null, error);
             }
-            // ADSQ query error (logged via logger)
-            alert(`ADSQ Query Error: ${error.message}`);
+            // TAP query error (logged via logger)
+            alert(`TAP Query Error: ${error.message}`);
         }
     }
     

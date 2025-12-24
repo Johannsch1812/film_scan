@@ -1,0 +1,2 @@
+MindDB is already running (PID: 3703683)
+To stop it, run: pkill -f 'python -m mindsdb'

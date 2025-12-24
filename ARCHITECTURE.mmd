@@ -1,0 +1,387 @@
+# Webportal Architecture and Flow
+
+## System Architecture
+
+```mermaid
+graph TB
+    subgraph "Client Layer"
+        Browser[Web Browser]
+    end
+    
+    subgraph "Reverse Proxy"
+        Nginx[Docker Nginx<br/>Port 5150]
+    end
+    
+    subgraph "Application Layer"
+        Flask[Flask Application<br/>Port 5050]
+        Gunicorn[Gunicorn WSGI Server<br/>4 Workers]
+    end
+    
+    subgraph "Core Components"
+        Registry[Dataset Registry<br/>DATASET_REGISTRY]
+        Handlers[Dataset Handlers<br/>base_handler.py]
+        WCS[WCS Cache<br/>In-Memory Cache]
+    end
+    
+    subgraph "External Services"
+        TAP[TAP Service<br/>Port 5051]
+        ADSQ[ADSQ Service<br/>Port 5052]
+        SIMBAD[SIMBAD Name Resolver]
+        Sesame[Sesame Name Resolver]
+    end
+    
+    subgraph "Data Layer"
+        PostgreSQL[(PostgreSQL Database<br/>Port 5462)]
+        FITS[FITS Files<br/>static/fits/]
+    end
+    
+    subgraph "Dataset Modules"
+        LegacyPlate[legacy_plate<br/>Dataset Handler]
+        FutureDS[Future Datasets...]
+    end
+    
+    Browser -->|HTTP Request| Nginx
+    Nginx -->|Proxy| Flask
+    Flask --> Gunicorn
+    Gunicorn --> Flask
+    
+    Flask --> Registry
+    Registry --> Handlers
+    Handlers --> LegacyPlate
+    Handlers --> FutureDS
+    
+    Flask -->|Query| PostgreSQL
+    Flask -->|Read| FITS
+    Flask -->|WCS Lookup| WCS
+    WCS -->|Cache Miss| PostgreSQL
+    
+    Flask -->|Proxy| TAP
+    Flask -->|Proxy| ADSQ
+    Flask -->|Resolve Names| SIMBAD
+    Flask -->|Resolve Names| Sesame
+    
+    style Browser fill:#e1f5ff
+    style Nginx fill:#fff4e1
+    style Flask fill:#e8f5e9
+    style Gunicorn fill:#e8f5e9
+    style Registry fill:#f3e5f5
+    style Handlers fill:#f3e5f5
+    style PostgreSQL fill:#ffebee
+    style FITS fill:#ffebee
+```
+
+## Request Flow
+
+```mermaid
+sequenceDiagram
+    participant User as User Browser
+    participant Nginx as Nginx (Docker)
+    participant Flask as Flask App
+    participant Registry as Dataset Registry
+    participant Handler as Dataset Handler
+    participant DB as PostgreSQL
+    participant TAP as TAP Service
+    participant ADSQ as ADSQ Service
+    participant Resolver as Name Resolver
+    
+    User->>Nginx: GET / (Port 5150)
+    Nginx->>Flask: Proxy to 172.17.0.1:5050
+    Flask->>Registry: Get datasets list
+    Registry-->>Flask: Datasets metadata
+    Flask-->>Nginx: Render template
+    Nginx-->>User: HTML page
+    
+    User->>Nginx: POST /api/query/legacy_plate
+    Nginx->>Flask: Proxy request
+    Flask->>Registry: Get dataset handler
+    Registry-->>Flask: Handler instance
+    Flask->>Handler: query(position_data, filters)
+    Handler->>DB: SQL query
+    DB-->>Handler: Results
+    Handler-->>Flask: Formatted results
+    Flask-->>Nginx: JSON response
+    Nginx-->>User: Results
+    
+    User->>Nginx: GET /api/fits/legacy_plate/file.fits
+    Nginx->>Flask: Proxy request
+    Flask->>Handler: get_fits_path(filename)
+    Handler-->>Flask: FITS file path
+    Flask->>DB: Check WCS in cache
+    alt WCS in cache
+        DB-->>Flask: WCS data
+    else WCS not in cache
+        Flask->>DB: Query WCS from database
+        DB-->>Flask: WCS data
+        Flask->>Flask: Update WCS cache
+    end
+    Flask->>Flask: Add WCS to FITS header
+    Flask-->>Nginx: FITS file with CORS headers
+    Nginx-->>User: FITS file
+    
+    User->>Nginx: POST /api/name-resolver
+    Nginx->>Flask: Proxy request
+    Flask->>Resolver: Try Sesame first
+    alt Sesame succeeds
+        Resolver-->>Flask: Coordinates
+    else Sesame fails
+        Flask->>Resolver: Try SIMBAD
+        Resolver-->>Flask: Coordinates
+    end
+    Flask-->>Nginx: JSON response
+    Nginx-->>User: RA/Dec coordinates
+```
+
+## Component Structure
+
+```mermaid
+graph TD
+    subgraph "Flask Application (app.py)"
+        App[Flask App Instance]
+        Routes[Route Handlers]
+        Utils[Utility Functions]
+    end
+    
+    subgraph "Routes"
+        IndexRoute[/ - Main Page]
+        DatasetsRoute[/datasets - Dataset List]
+        QueryRoute[/api/query/<dataset_id>]
+        FitsRoute[/api/fits/<dataset_id>/<filename>]
+        NameResolverRoute[/api/name-resolver]
+        TAPRoutes[/api/tap/*]
+        ADSQRoutes[/api/adsq/*]
+    end
+    
+    subgraph "Dataset System"
+        BaseHandler[BaseHandler<br/>Abstract Class]
+        LegacyPlateHandler[LegacyPlateHandler<br/>Inherits BaseHandler]
+        ConfigLoader[Config Loader<br/>load_datasets()]
+    end
+    
+    subgraph "Data Access"
+        DBConn[Database Connection<br/>psycopg2]
+        FitsAccess[FITS File Access<br/>astropy.io.fits]
+        WCSCache[WCS Cache<br/>In-Memory Dict]
+    end
+    
+    subgraph "External Integrations"
+        TAPProxy[TAP Proxy<br/>Port 5051]
+        ADSQProxy[ADSQ Proxy<br/>Port 5052]
+        NameResolvers[Sesame/SIMBAD]
+    end
+    
+    subgraph "Frontend"
+        Templates[Jinja2 Templates]
+        StaticFiles[Static Files<br/>CSS/JS/Images]
+        Aladin[Aladin Lite Viewer]
+    end
+    
+    App --> Routes
+    Routes --> IndexRoute
+    Routes --> DatasetsRoute
+    Routes --> QueryRoute
+    Routes --> FitsRoute
+    Routes --> NameResolverRoute
+    Routes --> TAPRoutes
+    Routes --> ADSQRoutes
+    
+    QueryRoute --> BaseHandler
+    BaseHandler --> LegacyPlateHandler
+    ConfigLoader --> BaseHandler
+    
+    FitsRoute --> FitsAccess
+    FitsRoute --> WCSCache
+    WCSCache --> DBConn
+    
+    QueryRoute --> DBConn
+    LegacyPlateHandler --> DBConn
+    
+    TAPRoutes --> TAPProxy
+    ADSQRoutes --> ADSQProxy
+    NameResolverRoute --> NameResolvers
+    
+    IndexRoute --> Templates
+    DatasetsRoute --> Templates
+    Templates --> StaticFiles
+    StaticFiles --> Aladin
+    
+    style App fill:#e8f5e9
+    style BaseHandler fill:#f3e5f5
+    style DBConn fill:#ffebee
+    style Templates fill:#e1f5ff
+```
+
+## Data Flow - Query Processing
+
+```mermaid
+flowchart TD
+    Start[User Submits Query] --> Extract[Extract Position Data]
+    Extract --> CheckType{Position Type?}
+    
+    CheckType -->|Rectangle| Rect[Extract RA/DEC bounds]
+    CheckType -->|Cone| Cone[Extract center + radius]
+    CheckType -->|Proximity| Prox[Extract positions array]
+    CheckType -->|None| NoPos[No position constraint]
+    
+    Rect --> BuildQuery[Build SQL Query]
+    Cone --> BuildQuery
+    Prox --> BuildQuery
+    NoPos --> BuildQuery
+    
+    BuildQuery --> AddFilters[Add Site/Year Filters]
+    AddFilters --> Execute[Execute Query on PostgreSQL]
+    
+    Execute --> Results[Get Results]
+    Results --> Format{Output Format?}
+    
+    Format -->|JSON| JSON[Return JSON]
+    Format -->|CSV| CSV[Format as CSV]
+    Format -->|VOTable| VOTable[Format as VOTable]
+    
+    JSON --> Return[Return to Client]
+    CSV --> Return
+    VOTable --> Return
+    
+    style Start fill:#e1f5ff
+    style Execute fill:#ffebee
+    style Return fill:#e8f5e9
+```
+
+## Dataset Handler Pattern
+
+```mermaid
+classDiagram
+    class BaseHandler {
+        <<abstract>>
+        +query(position_type, position_data, filters)
+        +get_fits_path(filename)
+        +get_image_metadata(image_id)
+    }
+    
+    class LegacyPlateHandler {
+        +query(...)
+        +get_fits_path(filename)
+        +_build_sql_query(...)
+        +_format_results(...)
+    }
+    
+    class DatasetRegistry {
+        +DATASET_REGISTRY: dict
+        +load_datasets()
+        +get_handler(dataset_id)
+    }
+    
+    class Config {
+        +DATASET_NAME: str
+        +DATASET_DESCRIPTION: str
+        +DatasetHandler: class
+    }
+    
+    BaseHandler <|-- LegacyPlateHandler
+    DatasetRegistry --> BaseHandler
+    Config --> LegacyPlateHandler
+    LegacyPlateHandler --> Config
+```
+
+## FITS File Serving Flow
+
+```mermaid
+flowchart TD
+    Request[GET /api/fits/<dataset>/<file>] --> CheckDataset{Dataset exists?}
+    CheckDataset -->|No| Error404[404 Not Found]
+    CheckDataset -->|Yes| GetPath[Get FITS path from handler]
+    
+    GetPath --> CheckFile{File exists?}
+    CheckFile -->|No| Error404
+    CheckFile -->|Yes| CheckWCS{Has WCS in file?}
+    
+    CheckWCS -->|Yes| ServeFile[Serve FITS file]
+    CheckWCS -->|No| CheckCache{WCS in cache?}
+    
+    CheckCache -->|Yes| GetFromCache[Get WCS from cache]
+    CheckCache -->|No| QueryDB[Query WCS from database]
+    
+    QueryDB --> Found{WCS found?}
+    Found -->|Yes| UpdateCache[Update WCS cache]
+    Found -->|No| TryGenerate[Try generate WCS from metadata]
+    
+    UpdateCache --> AddWCS[Add WCS to FITS header]
+    TryGenerate --> GenResult{WCS generated?}
+    GenResult -->|Yes| AddWCS
+    GenResult -->|No| ServeFile
+    
+    GetFromCache --> AddWCS
+    AddWCS --> CreateTemp[Create temp file with WCS]
+    CreateTemp --> ServeFile
+    
+    ServeFile --> AddCORS[Add CORS headers]
+    AddCORS --> Return[Return file to client]
+    
+    style Request fill:#e1f5ff
+    style QueryDB fill:#ffebee
+    style Return fill:#e8f5e9
+```
+
+## Name Resolution Flow
+
+```mermaid
+flowchart TD
+    Request[POST /api/name-resolver] --> Extract[Extract object name]
+    Extract --> CheckResolver{Resolver type?}
+    
+    CheckResolver -->|sesame| TrySesame[Try Sesame resolver]
+    CheckResolver -->|simbad| TrySIMBAD[Try SIMBAD resolver]
+    
+    TrySesame --> SesameResult{Sesame success?}
+    SesameResult -->|Yes| ReturnSesame[Return Sesame result]
+    SesameResult -->|No| FallbackSIMBAD[Fallback to SIMBAD]
+    
+    FallbackSIMBAD --> TrySIMBAD
+    TrySIMBAD --> SIMBADResult{SIMBAD success?}
+    SIMBADResult -->|Yes| ReturnSIMBAD[Return SIMBAD result]
+    SIMBADResult -->|No| Error[Return error]
+    
+    ReturnSesame --> Format[Format JSON response]
+    ReturnSIMBAD --> Format
+    Format --> Return[Return to client]
+    
+    style Request fill:#e1f5ff
+    style TrySesame fill:#fff4e1
+    style TrySIMBAD fill:#fff4e1
+    style Return fill:#e8f5e9
+```
+
+## Deployment Architecture
+
+```mermaid
+graph TB
+    subgraph "External Access"
+        Users[Users]
+        IP[Server IP:5150]
+    end
+    
+    subgraph "Docker Network"
+        NginxContainer[web-portal-nginx<br/>Port 5150]
+    end
+    
+    subgraph "Host System"
+        FlaskProcess[Gunicorn Process<br/>0.0.0.0:5050]
+        PostgreSQL[(PostgreSQL<br/>localhost:5462)]
+        TAPService[TAP Service<br/>localhost:5051]
+        ADSQService[ADSQ Service<br/>localhost:5052]
+        FitsStorage[FITS Files<br/>/opt/astrodata/...]
+    end
+    
+    Users -->|HTTP| IP
+    IP --> NginxContainer
+    NginxContainer -->|172.17.0.1:5050| FlaskProcess
+    FlaskProcess --> PostgreSQL
+    FlaskProcess --> TAPService
+    FlaskProcess --> ADSQService
+    FlaskProcess --> FitsStorage
+    
+    style Users fill:#e1f5ff
+    style NginxContainer fill:#fff4e1
+    style FlaskProcess fill:#e8f5e9
+    style PostgreSQL fill:#ffebee
+```
+
