@@ -791,6 +791,66 @@ class QueryHandlerV3 {
         }
     }
     
+    attachRowClickHandlers() {
+        const resultsContainer = document.getElementById('resultsContainer');
+        if (!resultsContainer) return;
+        
+        const self = this;
+        
+        // Remove any existing click handler to avoid duplicates
+        if (this._resultsContainerClickHandler) {
+            resultsContainer.removeEventListener('click', this._resultsContainerClickHandler);
+        }
+        
+        // Create a named function for the click handler
+        this._resultsContainerClickHandler = function(e) {
+            // Don't trigger on checkbox clicks or filter inputs
+            if (e.target.type === 'checkbox' || e.target.closest('input[type="checkbox"]') || 
+                e.target.classList.contains('column-filter') || e.target.closest('.column-filter') ||
+                e.target.closest('.filter-row')) {
+                return;
+            }
+            
+            // Find the clicked row (tr element)
+            const row = e.target.closest('tr.clickable-row');
+            
+            if (row) {
+                e.preventDefault();
+                e.stopPropagation();
+                
+                const fitsFile = row.getAttribute('data-fits-file');
+                const raStr = row.getAttribute('data-ra') || '';
+                const decStr = row.getAttribute('data-dec') || '';
+                const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
+                const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
+                
+                if (fitsFile && fitsFile !== '') {
+                    self.loadFITSImage(fitsFile, ra, dec);
+                }
+            } else {
+                // Also check for direct FITS file cell clicks (backup)
+                const cell = e.target.closest('.fits-file-cell');
+                if (cell) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    
+                    const fitsFile = cell.getAttribute('data-fits-file');
+                    const raStr = cell.getAttribute('data-ra') || '';
+                    const decStr = cell.getAttribute('data-dec') || '';
+                    const ra = raStr && raStr !== '' && !isNaN(parseFloat(raStr)) ? parseFloat(raStr) : null;
+                    const dec = decStr && decStr !== '' && !isNaN(parseFloat(decStr)) ? parseFloat(decStr) : null;
+                    
+                    if (fitsFile && fitsFile !== '') {
+                        self.loadFITSImage(fitsFile, ra, dec);
+                    }
+                }
+            }
+        };
+        
+        // Attach click handler
+        resultsContainer.addEventListener('click', this._resultsContainerClickHandler);
+    }
+    
     async loadFITSImage(fitsFile, ra, dec) {
         if (!this.aladinViewer) {
             alert('Sky View is not available. Please refresh the page.');
