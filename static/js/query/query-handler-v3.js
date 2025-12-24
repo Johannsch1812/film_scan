@@ -277,6 +277,30 @@ class QueryHandlerV3 {
         // Handle different result formats from MindDB
         let results = data.results || [];
         
+        // Map columns for compatibility with v2 format
+        // v2 maps ra_deg -> ra and dec_deg -> dec, and rel_path -> fits_file
+        if (Array.isArray(results) && results.length > 0) {
+            results = results.map(row => {
+                if (typeof row === 'object' && row !== null) {
+                    const mappedRow = {...row};
+                    // Map ra_deg to ra (for compatibility with v2)
+                    if ('ra_deg' in mappedRow && !('ra' in mappedRow)) {
+                        mappedRow['ra'] = mappedRow['ra_deg'];
+                    }
+                    // Map dec_deg to dec (for compatibility with v2)
+                    if ('dec_deg' in mappedRow && !('dec' in mappedRow)) {
+                        mappedRow['dec'] = mappedRow['dec_deg'];
+                    }
+                    // Map rel_path to fits_file (for compatibility with v2)
+                    if ('rel_path' in mappedRow && !('fits_file' in mappedRow)) {
+                        mappedRow['fits_file'] = mappedRow['rel_path'];
+                    }
+                    return mappedRow;
+                }
+                return row;
+            });
+        }
+        
         // If results are in table format (list of lists), convert to list of objects
         if (Array.isArray(results) && results.length > 0) {
             // Check if first element is an array (table format with column names)
@@ -352,6 +376,30 @@ class QueryHandlerV3 {
         
         // Handle results (same format as SQL)
         let results = data.results || [];
+        
+        // Map columns for compatibility with v2 format
+        // v2 maps ra_deg -> ra and dec_deg -> dec, and rel_path -> fits_file
+        if (Array.isArray(results) && results.length > 0) {
+            results = results.map(row => {
+                if (typeof row === 'object' && row !== null) {
+                    const mappedRow = {...row};
+                    // Map ra_deg to ra (for compatibility with v2)
+                    if ('ra_deg' in mappedRow && !('ra' in mappedRow)) {
+                        mappedRow['ra'] = mappedRow['ra_deg'];
+                    }
+                    // Map dec_deg to dec (for compatibility with v2)
+                    if ('dec_deg' in mappedRow && !('dec' in mappedRow)) {
+                        mappedRow['dec'] = mappedRow['dec_deg'];
+                    }
+                    // Map rel_path to fits_file (for compatibility with v2)
+                    if ('rel_path' in mappedRow && !('fits_file' in mappedRow)) {
+                        mappedRow['fits_file'] = mappedRow['rel_path'];
+                    }
+                    return mappedRow;
+                }
+                return row;
+            });
+        }
         
         // If results are in table format, convert to list of objects
         if (Array.isArray(results) && results.length > 0) {
